@@ -133,6 +133,7 @@ def render_geom_comparison(
     out_pdf: str | Path,
     *,
     manifest_path: str | Path | None = None,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Render CoChem-GEOM's verified structural comparison JSON to PNG + PDF.
 
@@ -142,6 +143,13 @@ def render_geom_comparison(
       - r_s (Kraitchman +/- sigma_Costain)
       - r_0 (Weighted fit +/- sigma_scaled)
       - r_e^SE (explicitly annotated as PENDING when unverified; never equated to r_0)
+
+    By default (``strict=False``) any column with status ``PENDING`` is rendered
+    as an explicit PENDING slot with zero numeric points and recorded under
+    ``pending_columns``. With ``strict=True`` a PENDING status on any of the four
+    computed/fitted columns raises ``ValueError`` (r_e^SE may remain PENDING).
+    Both modes raise if a column claims VERIFIED with missing/non-finite
+    numbers, carries any other status, or if zero verified columns exist.
     """
     src_path = Path(comparison_json_path)
     if not src_path.is_file():
@@ -184,6 +192,17 @@ def render_geom_comparison(
             raise ValueError(f"Missing required verified column {key!r} in {src_path}")
         col = columns[key]
         status = str(col.get("status", "UNKNOWN")).upper()
+        if status == "PENDING" and not strict:
+            # Explicit PENDING slot — upstream did not run this column; never interpolated
+            summaries.append(
+                GeomColumnSummary(
+                    key=key,
+                    label=label,
+                    status="PENDING",
+                    note=col.get("reason") or col.get("note"),
+                )
+            )
+            continue
         if status != "VERIFIED":
             raise ValueError(
                 f"Column {key!r} has status {status!r}; render_geom_comparison "
@@ -218,7 +237,12 @@ def render_geom_comparison(
     re_se_status = str(re_se_col.get("status", "PENDING")).upper() if isinstance(re_se_col, dict) else "PENDING"
     re_se_bond = _try_finite_float(re_se_col.get("bond_angstrom")) if isinstance(re_se_col, dict) else None
     re_se_angle = _try_finite_float(re_se_col.get("angle_deg")) if isinstance(re_se_col, dict) else None
-    re_se_verified = re_se_status == "VERIFIED" and re_se_bond is not None and re_se_angle is not None
+    if re_se_status == "VERIFIED" and (re_se_bond is None or re_se_angle is None):
+        raise ValueError(
+            "Column 'r_e_se' claims status 'VERIFIED' but has missing/non-finite "
+            "bond_angstrom or angle_deg; refusing to downgrade it silently."
+        )
+    re_se_verified = re_se_status == "VERIFIED"
 
     summaries.append(
         GeomColumnSummary(
@@ -235,6 +259,15 @@ def render_geom_comparison(
         )
     )
 
+    by_key = {s.key: s for s in summaries}
+    verified_columns = [s.key for s in summaries if s.status == "VERIFIED"]
+    pending_columns = [s.key for s in summaries if s.status == "PENDING"]
+    if not verified_columns:
+        raise ValueError(
+            f"Zero verified numeric columns in {src_path}; render_geom_comparison "
+            f"refuses to render an all-PENDING comparison (PENDING: {pending_columns})."
+        )
+
     molecule = str(payload.get("molecule", "Molecule"))
     symmetry = str(payload.get("symmetry", ""))
     bond_label = str(columns["r_0_weighted_fit"].get("bond_label", "r(O-H)"))
@@ -242,8 +275,13 @@ def render_geom_comparison(
     exp_prov = payload.get("experimental_provenance", {})
     source_doi = str(exp_prov.get("source_doi", "N/A"))
 
-    orca_sha = str(columns["r_e_ccsd_cc_pvtz_orca"].get("output_sha256", "N/A"))
-    pyscf_sha = str(columns["r_e_ccsd_cc_pvdz_pyscf"].get("output_sha256", "N/A"))
+    def _engine_sha(key: str) -> str:
+        if by_key[key].status == "PENDING":
+            return "PENDING"
+        return str(columns[key].get("output_sha256", "N/A"))
+
+    orca_sha = _engine_sha("r_e_ccsd_cc_pvtz_orca")
+    pyscf_sha = _engine_sha("r_e_ccsd_cc_pvdz_pyscf")
 
     _apply_publication_rc()
     fig, (ax_r, ax_a) = plt.subplots(1, 2, figsize=(12.2, 5.4), dpi=300)
@@ -271,12 +309,11 @@ def render_geom_comparison(
     r_ylim = (min(r_lows) - 0.28 * r_span, max(r_highs) + 0.36 * r_span)
     a_ylim = (min(a_lows) - 0.28 * a_span, max(a_highs) + 0.36 * a_span)
 
-    # Subtle reference line at ORCA CCSD/cc-pVTZ equilibrium value
-    orca_r = summaries[0].bond_angstrom
-    orca_a = summaries[0].angle_deg
-    assert orca_r is not None and orca_a is not None
-    ax_r.axhline(orca_r, color="#0072B2", linestyle=":", linewidth=1.0, alpha=0.55, zorder=1)
-    ax_a.axhline(orca_a, color="#0072B2", linestyle=":", linewidth=1.0, alpha=0.55, zorder=1)
+    # Subtle reference line at ORCA CCSD/cc-pVTZ equilibrium value (only when verified)
+    orca = by_key["r_e_ccsd_cc_pvtz_orca"]
+    if orca.status == "VERIFIED" and orca.bond_angstrom is not None and orca.angle_deg is not None:
+        ax_r.axhline(orca.bond_angstrom, color="#0072B2", linestyle=":", linewidth=1.0, alpha=0.55, zorder=1)
+        ax_a.axhline(orca.angle_deg, color="#0072B2", linestyle=":", linewidth=1.0, alpha=0.55, zorder=1)
 
     for idx, s in enumerate(summaries):
         color = palette[idx]
@@ -345,6 +382,9 @@ def render_geom_comparison(
             )
         else:
             # Explicit PENDING slot — zero fabricated numeric bar or point
+            pending_caption = (
+                "PENDING\n(requires ΔB_vib)" if s.key == "r_e_se" else "PENDING\n(not computed)"
+            )
             for ax, ylim in ((ax_r, r_ylim), (ax_a, a_ylim)):
                 ax.axvspan(
                     idx - 0.36,
@@ -361,7 +401,7 @@ def render_geom_comparison(
                 ax.text(
                     idx,
                     mid_y,
-                    "PENDING\n(requires ΔB_vib)",
+                    pending_caption,
                     ha="center",
                     va="center",
                     fontsize=8.2,
@@ -390,9 +430,21 @@ def render_geom_comparison(
         ax.set_axisbelow(True)
 
     sym_part = f" ({symmetry})" if symmetry else ""
+    pending_tex = {
+        "r_e_ccsd_cc_pvtz_orca": r"$r_e$(ORCA)",
+        "r_e_ccsd_cc_pvdz_pyscf": r"$r_e$(PySCF)",
+        "r_s_kraitchman": r"$r_s$",
+        "r_0_weighted_fit": r"$r_0$",
+        "r_e_se": r"$r_e^{\mathrm{SE}}$",
+    }
+    pending_part = (
+        " (" + ", ".join(f"{pending_tex[k]} = PENDING" for k in pending_columns) + ")"
+        if pending_columns
+        else ""
+    )
     fig.suptitle(
         f"CoChem-GEOM Verified Structural Comparison: {molecule}{sym_part} — "
-        r"$r_e$ vs. $r_s$ vs. $r_0$ ($r_e^{\mathrm{SE}}$ = PENDING)",
+        r"$r_e$ vs. $r_s$ vs. $r_0$" + pending_part,
         fontsize=12.0,
         fontweight="bold",
         y=0.97,
@@ -401,7 +453,7 @@ def render_geom_comparison(
     footer = (
         f"Provenance | Input JSON SHA-256: {input_sha256[:16]}... | "
         f"ORCA out: {orca_sha[:12]}... | PySCF log: {pyscf_sha[:12]}... | "
-        f"Exp. B0 DOI: {source_doi} | r_e^SE status: {summaries[-1].status}"
+        f"Exp. B0 DOI: {source_doi} | r_e^SE status: {by_key['r_e_se'].status}"
     )
     fig.text(0.5, 0.018, footer, ha="center", va="bottom", fontsize=7.6, color="#495057")
     fig.tight_layout(rect=(0.0, 0.055, 1.0, 0.92))
@@ -429,7 +481,10 @@ def render_geom_comparison(
             "pyscf_ccsd_output_sha256": pyscf_sha,
             "experimental_source_doi": source_doi,
         },
-        "r_e_se_status": summaries[-1].status,
+        "r_e_se_status": by_key["r_e_se"].status,
+        "strict": strict,
+        "verified_columns": verified_columns,
+        "pending_columns": pending_columns,
         "columns": [s.model_dump(mode="json") for s in summaries],
         "outputs": {
             "png": {
