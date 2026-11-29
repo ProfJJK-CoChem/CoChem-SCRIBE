@@ -93,6 +93,7 @@ def dispatch_operation(operation: str, payload: dict[str, Any]) -> dict[str, Any
             out_png=payload["out_png"],
             out_pdf=payload["out_pdf"],
             manifest_path=payload.get("manifest_path"),
+            strict=bool(payload.get("strict", False)),
         )
 
     if operation == "render_kinetic_rxn_profile":
