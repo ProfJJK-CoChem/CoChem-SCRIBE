@@ -438,16 +438,26 @@ def render_geom_comparison(
         "r_e_se": r"$r_e^{\mathrm{SE}}$",
     }
     pending_part = (
-        " (" + ", ".join(f"{pending_tex[k]} = PENDING" for k in pending_columns) + ")"
+        "(" + ", ".join(f"{pending_tex[k]} = PENDING" for k in pending_columns) + ")"
         if pending_columns
         else ""
     )
+    base_title = f"CoChem-GEOM Verified Structural Comparison: {molecule}{sym_part} — " + r"$r_e$ vs. $r_s$ vs. $r_0$"
+    if pending_part and len(pending_columns) >= 2:
+        full_title = f"{base_title}\n{pending_part}"
+        title_fontsize = 10.8
+        title_y = 0.985
+        layout_top = 0.885
+    else:
+        full_title = f"{base_title} {pending_part}".rstrip()
+        title_fontsize = 11.8
+        title_y = 0.97
+        layout_top = 0.92
     fig.suptitle(
-        f"CoChem-GEOM Verified Structural Comparison: {molecule}{sym_part} — "
-        r"$r_e$ vs. $r_s$ vs. $r_0$" + pending_part,
-        fontsize=12.0,
+        full_title,
+        fontsize=title_fontsize,
         fontweight="bold",
-        y=0.97,
+        y=title_y,
     )
 
     footer = (
@@ -456,7 +466,7 @@ def render_geom_comparison(
         f"Exp. B0 DOI: {source_doi} | r_e^SE status: {by_key['r_e_se'].status}"
     )
     fig.text(0.5, 0.018, footer, ha="center", va="bottom", fontsize=7.6, color="#495057")
-    fig.tight_layout(rect=(0.0, 0.055, 1.0, 0.92))
+    fig.tight_layout(rect=(0.0, 0.055, 1.0, layout_top))
 
     png_path = Path(out_png)
     pdf_path = Path(out_pdf)
