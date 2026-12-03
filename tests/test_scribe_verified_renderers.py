@@ -23,15 +23,34 @@ from cochem_scribe.renderers import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_ecosystem_root(repo_root: Path) -> Path:
+    if (repo_root.parent / "CoChem-GEOM").is_dir():
+        return repo_root.parent
+    git_marker = repo_root / ".git"
+    if git_marker.is_file():
+        first_line = git_marker.read_text(encoding="utf-8", errors="ignore").splitlines()[0].strip()
+        if first_line.lower().startswith("gitdir:"):
+            gitdir = Path(first_line.split(":", 1)[1].strip())
+            if not gitdir.is_absolute():
+                gitdir = (repo_root / gitdir).resolve()
+            for ancestor in gitdir.parents:
+                if (ancestor / "CoChem-GEOM").is_dir():
+                    return ancestor
+    return repo_root.parent
+
+
+ECOSYSTEM_ROOT = _resolve_ecosystem_root(REPO_ROOT)
 GEOM_COMPARISON_JSON = (
-    REPO_ROOT.parent
+    ECOSYSTEM_ROOT
     / "CoChem-GEOM"
     / "benchmarks"
     / "h2o_t_geom_01"
     / "h2o_t_geom_01_comparison.json"
 )
 KINETIC_CASE_A_CSV = (
-    REPO_ROOT.parent
+    ECOSYSTEM_ROOT
     / "CoChem-KINETIC"
     / "benchmarks"
     / "chem312_t_kin_01"
@@ -39,7 +58,7 @@ KINETIC_CASE_A_CSV = (
     / "stationary_table.csv"
 )
 KINETIC_CASE_B_CSV = (
-    REPO_ROOT.parent
+    ECOSYSTEM_ROOT
     / "CoChem-KINETIC"
     / "benchmarks"
     / "chem312_t_kin_01"

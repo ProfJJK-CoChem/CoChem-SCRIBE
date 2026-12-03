@@ -19,8 +19,10 @@ import numpy as np
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+LEGACY_ARCHIVE = REPO_ROOT / "legacy_archive"
+for _path in (LEGACY_ARCHIVE, REPO_ROOT):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 import scribe_doc_manager
 import scribe_figure_generator

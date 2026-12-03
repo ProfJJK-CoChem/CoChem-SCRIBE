@@ -1,22 +1,26 @@
-# CoChem-SCRIBE: Verified-Output Scientific Figures & Cryptographic FAIR Reporting
+# CoChem-SCRIBE v1.0: Modular Verified-Output Scientific Publication Suite & FAIR Provenance
 
 **Author/PI:** Dr. Joshua John Klaassen  
 **Institution:** Tennessee Tech University  
 **ORCiD:** [https://orcid.org/0009-0007-1506-4401](https://orcid.org/0009-0007-1506-4401)  
 **GitHub Organization:** [https://github.com/ProfJJK-CoChem](https://github.com/ProfJJK-CoChem)  
-**License:** Apache License 2.0 ([LICENSE](LICENSE))
+**License:** Apache License, Version 2.0 ([LICENSE](LICENSE))
 
 ---
 
 ## 1. Module Overview
 
-`CoChem-SCRIBE` is the verified-output scientific figure rendering, cryptographic provenance manifest, and FAIR reporting module of the CoChem ecosystem.
+`CoChem-SCRIBE` v1.0.0 is the deterministic, zero-fabrication scientific publication suite, standalone booktabs table compiler, Narrative-First figure/table ledger, manuscript starter engine, and cryptographic FAIR provenance module of the CoChem Pipeline 5.0.0 ecosystem.
 
-Every figure emitted by `CoChem-SCRIBE` is built strictly from verified upstream numerical outputs with SHA-256 provenance footers and manifests:
+Every deliverable emitted by `CoChem-SCRIBE` traces deterministically to SHA-256-verified upstream computational outputs:
 
-- **Zero Fabrication:** Unverified, unconverged, or unavailable quantities (such as semi-experimental equilibrium structures $r_e^{\mathrm{SE}}$ without isotope-specific anharmonic vibrational corrections $\Delta B_{\mathrm{vib}}$, or unconverged stationary points) are never synthesized or silently plotted as zero—they are either explicitly labeled `PENDING` or rejected in strict mode.
-- **No Synthetic Axes or Hardcoded Intensities:** Legacy synthetic `np.linspace(0, 10, ...)` axes and flat hardcoded `1.0`/`0.8` IR bar heights have been removed.
-- **Strict Scope & Asset Hygiene:** Private manuscript generator scripts and archival PDFs stay in their Instructor Google Drive collections and are never copied into this public repository. `manifests/in_scope_figure_register.json` records the SHA-256 register for all 19 in-scope figures (4 FTMW methodology manuscript figures + 15 Keratin v1.1.0 figures) and enforces an exclusion gate against out-of-scope encyclopedia material.
+- **4-Layer Modular Pipeline (`R1`):** Separates Layer-1 raw-log verification (`cochem_scribe.ledger.cochem_scribe_verifier`), Layer-2/3 figure panels & `pubstyle` v1.0 assembly (dynamically discovered from `cochem_scribe.figures` plugins), standalone booktabs tables (`cochem_scribe.tables`), and Layer-4 master CLI orchestration (`cochem_scribe.plugins.pipeline`).
+- **`pubstyle` v1.0 (`R2`):** `cochem_scribe.style.pubstyle` enforces `3.35"` single-column / `7.0"` double-column ACS/AIP defaults plus `ACS_JPC`, `AIP_JCP`, `RSC_PCCP`, `JACS`, `JMS`, `Poster_48x36`, and `Colloquium_16x9` profiles, STIX serif typography, Okabe-Ito colorblind-safe palettes, open top/right spines, deterministic TrueType-embedded vector PDF (`fonttype=42`) + 300 DPI PNG + SVG export, and zero embedded Matplotlib `ax.table`.
+- **Narrative-First Ledger & `cochem-publication-package/1` (`R3`):** Enforces canonical 19-column long-format `energy_results.csv`, UTF-8 byte-span provenance records, explicit bundle lifecycle states (`AWAITING_HUMAN_VERIFICATION`, `VERIFIED_FOR_PI_SIGNOFF`, `PUBLICATION_READY`), and atomic `figure_ledger.csv` requiring `study_role`, `scientific_claim`, and `companion_table_id` while preserving `PENDING` / `NaN` slots honestly.
+- **Standalone 9.5–10 pt Booktabs Tables & 6-Format Exporter (`R4`):** Compiles `T1A`, `T2A`, `T3`, `Table1_master` (L1–L7), and `Table3_challenge2` (L1–L7) with live `pdflatex` `0 pt` horizontal overfull verification alongside synchronized `.csv`, `.xlsx` (strictly `table` + `caption` tabs, zero ORACLE provenance clutter), standalone `.tex`, manuscript-ready `_tabular.tex`, `.docx`, and `.pdf` exports.
+- **9-Pathway Plugin Registry (`R10`):** Canonical contracts for `vdw_topos`, `rotational_torq`, `torsional_scan`, `kinetics`, `benchmark`, `nmr_shift`, `excited_lumos`, `dynamics_pulse`, and `keratin_cure` with dynamic discovery of figure plugins from `cochem_scribe.figures`.
+- **Deterministic Manuscript Starters & `CoChem-BASE` Citations (`R11`):** Generates `methods_starter.{tex,md}`, `experimental_starter.{tex,md}` (explicit `[EXPERIMENTAL INPUT REQUIRED]`), `results_starter.{tex,md}` (explicit `[SCIENTIFIC INTERPRETATION — AUTHOR/STUDENT TO COMPLETE]`), and `cochem_citations.bib` delegating to `cochem_base.provenance.citations` with clean DOI-verified fallback.
+- **Strict Zero-Mock & Asset Hygiene (`R16`):** Enforced via AST firewall (`tests/test_zero_mock_and_no_sim_gate.py`, `tests/test_anti_spoofing.py`, `.anti_spoof_amnesty.json == []`). Legacy pre-v1.0 root scripts are archived in `legacy_archive/`.
 
 ---
 
@@ -28,7 +32,7 @@ CPU-only core installation (Windows and WSL2 Linux):
 pip install --no-build-isolation -e .
 ```
 
-Optional extras for Zstandard archiving and legacy HDF5/Plotly/Jinja2 tooling:
+Optional extras for Zstandard archiving, legacy HDF5/Plotly/Jinja2 tooling, and developer tools:
 
 ```bash
 pip install --no-build-isolation -e ".[legacy,dev]"
@@ -36,77 +40,42 @@ pip install --no-build-isolation -e ".[legacy,dev]"
 
 ---
 
-## 3. Verified-Output Renderers & CLI
+## 3. CLI Reference (`cochem-scribe`)
 
-### 3.1 `CoChem-GEOM` Structural Comparison Renderer (`render_geom_comparison`)
+All v0.2.0 commands are preserved alongside the new v1.0.0 commands:
 
-Ingests `CoChem-GEOM`'s `cochem.geom.structural-comparison/1` JSON output (e.g., verified $\mathrm{H_2O}$ `h2o_t_geom_01_comparison.json`) and plots separated:
-
-- $r_e$ (ORCA CCSD/cc-pVTZ)
-- $r_e$ (PySCF CCSD/cc-pVDZ)
-- $r_s$ (Kraitchman $\pm \sigma_{\mathrm{Costain}}$)
-- $r_0$ (weighted fit $\pm \sigma_{\mathrm{scaled}}$)
-- $r_e^{\mathrm{SE}}$ explicitly annotated as `PENDING` (never equated to $r_0$ or $r_e$)
-
-```bash
-cochem-scribe render-geom \
-  --input path/to/h2o_t_geom_01_comparison.json \
-  --out-png benchmarks/verified_figures/h2o_geom_comparison.png \
-  --out-pdf benchmarks/verified_figures/h2o_geom_comparison.pdf \
-  --manifest benchmarks/verified_figures/manifest_sha256.json
-```
-
-### 3.2 `CoChem-KINETIC` Reaction-Coordinate Profile Renderer (`render_kinetic_rxn_profile`)
-
-Strictly ingests a verified 5-point `stationary_table.csv` (`R`, `TS1`, `Int_tet`, `TS2`, `P`) with electronic energies, ZPE, $\Delta H$, $\Delta G(T)$, convergence status, `n_imag`, and SHA-256 provenance. In strict mode (default), any missing, unconverged, `PENDING`, or Hessian-mismatched stationary point raises `ValueError`; in `--allow-pending` mode, unverified states are rendered as explicit `PENDING` slots with zero numeric bars.
-
-```bash
-cochem-scribe render-kinetic \
-  --input path/to/stationary_table.csv \
-  --out-png rxn_profile.png \
-  --out-pdf rxn_profile.pdf
-```
-
-### 3.3 19-Entry Drive Source Register & Scope Audit (`verify_source_register`)
-
-Validates the 19 in-scope figure entries (4 FTMW methodology manuscript + 15 Keratin v1.1.0), checks 64-hex SHA-256 format (and live Drive file/archive hashes when `--verify-on-disk` is passed), and enforces the hard encyclopedia exclusion gate:
-
-```bash
-cochem-scribe verify-register
-```
+| Command | Version | Description |
+|---|---|---|
+| `cochem-scribe render-geom` | v0.2.0+ | Render verified `CoChem-GEOM` structural comparison JSON to PNG + PDF with explicit `PENDING` handling. |
+| `cochem-scribe render-kinetic` | v0.2.0+ | Render verified 5-point `CoChem-KINETIC` `stationary_table.csv` reaction profiles. |
+| `cochem-scribe verify-register` | v0.2.0+ | Verify the 19-entry in-scope figure source register and exclusion gate. |
+| `cochem-scribe audit-farir` | v0.2.0+ | Audit files or directories for out-of-scope encyclopedia strings. |
+| `cochem-scribe provider-info` | v0.2.0+ | Emit `cochem.module-provider/1` capability metadata as JSON. |
+| `cochem-scribe run-pipeline` | v1.0.0 | Execute the 4-layer publication pipeline emitting Narrative-First `figure_ledger.csv` and `cochem-publication-package/1`. |
+| `cochem-scribe build-tables` | v1.0.0 | Export `T1A`/`T2A`/`T3` or `L1-L7` tables across `.csv`, `.xlsx`, `.tex`, `_tabular.tex`, `.docx`, and `0 pt` overfull `.pdf`. |
+| `cochem-scribe build-manuscript-starters` | v1.0.0 | Generate `methods_starter`, `experimental_starter`, `results_starter` (`.tex`/`.md`), and `cochem_citations.bib`. |
+| `cochem-scribe list-plugins` | v1.0.0 | Inspect all 9 pathway plugin contracts, built-in table plugins, and discovered figure plugins. |
 
 ---
 
 ## 4. `CoChem-BASE` Module Provider (`cochem.modules`)
-
-`CoChem-SCRIBE` exposes the `cochem.module-provider/1` entry point registered under `cochem.modules`:
 
 ```toml
 [project.entry-points."cochem.modules"]
 scribe = "cochem_scribe.provider:scribe_provider"
 ```
 
-Supported operations:
-- `render_geom_comparison`
-- `render_kinetic_rxn_profile`
-- `verify_source_register`
-- `audit_farir_exclusion`
+Preserves the 4 canonical `operations` (`render_geom_comparison`, `render_kinetic_rxn_profile`, `verify_source_register`, `audit_farir_exclusion`) and advertises `v1_operations` (`run_pipeline`, `build_tables`, `build_manuscript_starters`, `list_plugins`) across all 9 pathways.
 
 ---
 
-## 5. Documentation & User Guide
-
-- **[User Guide (`docs/USER_GUIDE.md`)](docs/USER_GUIDE.md)** — Worked CLI and Python examples for `render_geom_comparison`, `render_kinetic_rxn_profile`, `verify_source_register`, `audit_farir_exclusion`, `CoChem-BASE` provider handoffs, and `CoChem-SPYFY` legacy Pickett verification bundling.
-
----
-
-## 6. Citation Policy
+## 5. Citation Policy
 
 If this module is utilized in the generation of published figures or tables, please cite:
 - *Klaassen, J. J. et al. "CoChem: Reproducible Ab Initio and Spectroscopic Workflows." Tennessee Tech University (2026).*
 
 ---
 
-## 7. License
+## 6. License
 
 Licensed under the **Apache License, Version 2.0** (the "License"). You may not use this repository except in compliance with the License. See [LICENSE](LICENSE) for the full text.
