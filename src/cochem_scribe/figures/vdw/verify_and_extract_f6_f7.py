@@ -150,6 +150,25 @@ SYNTHETIC_WALLTIME_PATTERN = re.compile(
 )
 
 
+HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _has_verified_digest(entry: Mapping[str, Any]) -> bool:
+    """Return True iff entry carries a valid 64-hex source_sha256 or non-empty log_sha256."""
+    src_sha = entry.get("source_sha256")
+    if isinstance(src_sha, str) and HEX64_RE.fullmatch(src_sha.strip()):
+        return True
+    log_sha = entry.get("log_sha256")
+    if isinstance(log_sha, str) and HEX64_RE.fullmatch(log_sha.strip()):
+        return True
+    if isinstance(log_sha, Mapping) and log_sha:
+        return all(
+            isinstance(v, str) and bool(HEX64_RE.fullmatch(v.strip()))
+            for v in log_sha.values()
+        )
+    return False
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -350,14 +369,19 @@ def _parse_single_manifest_entry(
             or f"{csv_path.name} ({wall_col}, N={vals.size})",
         }
 
-    # Mode C: Verified pre-extracted measured receipt in manifest JSON
+    # Mode C: Verified pre-extracted measured receipt in manifest JSON (requires SHA-256 + measured total)
     wall_raw = raw.get("wall_time_s", raw.get("mean_wall_s"))
     is_meas = raw.get("is_measured") is True
-    status_raw = str(raw.get("status") or ("MEASURED" if is_meas else "PENDING")).upper()
-    if status_raw == "PENDING" or not is_meas or wall_raw is None:
+    status_raw = str(raw.get("status") or "").upper()
+    if status_raw != "MEASURED" or not is_meas or wall_raw is None:
         return _pending_walltime_entry(
             key,
             reason=provenance or "PENDING: no measured solver wall-time recorded",
+        )
+    if not _has_verified_digest(raw):
+        return _pending_walltime_entry(
+            key,
+            reason="PENDING: manifest receipt missing 64-hex log_sha256 or source_sha256",
         )
 
     wall_val = float(wall_raw)
@@ -366,12 +390,13 @@ def _parse_single_manifest_entry(
         camp_val = float(camp_raw)
     elif raw.get("total_wall_s") is not None:
         camp_val = float(raw["total_wall_s"]) / 60.0
-    elif n_isomers is not None and n_isomers > 0:
-        camp_val = wall_val * n_isomers / 60.0
     else:
-        camp_val = wall_val / 60.0
+        return _pending_walltime_entry(
+            key,
+            reason="PENDING: manifest receipt missing explicit measured campaign_min or total_wall_s",
+        )
 
-    return {
+    out_rec: dict[str, Any] = {
         "key": key,
         "stage_label": stage_label,
         "hardware_tag": hw_tag,
@@ -384,6 +409,11 @@ def _parse_single_manifest_entry(
         "is_synthetic": False,
         "provenance": provenance,
     }
+    if raw.get("source_sha256") is not None:
+        out_rec["source_sha256"] = raw["source_sha256"]
+    if raw.get("log_sha256") is not None:
+        out_rec["log_sha256"] = raw["log_sha256"]
+    return out_rec
 
 
 def parse_walltime_from_manifest(
@@ -526,10 +556,12 @@ def enforce_measured_walltime_only(
         reasons: list[str] = []
         if entry.get("is_synthetic", False):
             reasons.append("is_synthetic=True")
-        if str(entry.get("status", "")).upper() == "PENDING":
-            reasons.append("status=PENDING (no measured solver log or receipt)")
+        if str(entry.get("status", "")).upper() != "MEASURED":
+            reasons.append("status is not explicitly MEASURED")
         if entry.get("is_measured") is not True:
             reasons.append("is_measured is not True")
+        if not _has_verified_digest(entry):
+            reasons.append("missing verified 64-hex source_sha256 or log_sha256")
 
         hw = str(entry.get("hardware_tag", "")).strip()
         if not hw or hw.upper() == "PENDING":
@@ -537,7 +569,7 @@ def enforce_measured_walltime_only(
 
         text_blob = " ".join(
             str(entry.get(k, ""))
-            for k in ("key", "stage_label", "hardware_tag", "provenance", "notes")
+            for k in ("key", "stage_label", "hardware_tag", "provenance", "wall_source", "notes")
         )
         m = SYNTHETIC_WALLTIME_PATTERN.search(text_blob)
         if m:
@@ -563,6 +595,57 @@ def enforce_measured_walltime_only(
             acc["gate_status"] = "ACCEPTED_MEASURED"
             accepted.append(acc)
 
+    return accepted, rejected
+
+
+def enforce_measured_pareto_points(
+    points: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Gate Panel F7(a) Pareto points: only explicitly MEASURED, SHA-256-provenanced entries pass.
+
+    Any point missing explicit ``status == 'MEASURED'``, missing ``is_measured is True``,
+    missing a verified 64-hex ``source_sha256`` / ``log_sha256``, carrying synthetic/per-leg
+    markers (e.g. ``273.5 s/leg x 6``), or lacking positive finite ``mean_wall_s`` /
+    ``mae_vs_cbs`` is demoted to ``PENDING`` and returned in ``rejected``.
+    """
+    accepted: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    for pt in points:
+        reasons: list[str] = []
+        if pt.get("is_synthetic", False):
+            reasons.append("is_synthetic=True")
+        if str(pt.get("status", "")).upper() != "MEASURED":
+            reasons.append("status is not explicitly MEASURED")
+        if pt.get("is_measured") is not True:
+            reasons.append("is_measured is not True")
+        if not _has_verified_digest(pt):
+            reasons.append("missing verified 64-hex source_sha256 or log_sha256")
+        text_blob = " ".join(
+            str(pt.get(k, ""))
+            for k in ("key", "display", "hardware_tag", "wall_source", "provenance", "notes")
+        )
+        m = SYNTHETIC_WALLTIME_PATTERN.search(text_blob)
+        if m:
+            reasons.append(f"synthetic/derived marker detected: '{m.group(0)}'")
+        wall_s = pt.get("mean_wall_s", pt.get("wall_time_s"))
+        mae = pt.get("mae_vs_cbs")
+        if not isinstance(wall_s, int | float) or isinstance(wall_s, bool) or not np.isfinite(wall_s) or wall_s <= 0:
+            reasons.append("invalid mean_wall_s")
+        if not isinstance(mae, int | float) or isinstance(mae, bool) or not np.isfinite(mae) or mae <= 0:
+            reasons.append("invalid mae_vs_cbs")
+        if reasons:
+            rej = dict(pt)
+            rej["status"] = "PENDING"
+            rej["is_measured"] = False
+            rej["rejection_reason"] = "; ".join(reasons)
+            rejected.append(rej)
+        else:
+            acc = dict(pt)
+            acc["status"] = "MEASURED"
+            acc["mean_wall_s"] = float(wall_s)
+            acc["wall_time_s"] = float(wall_s)
+            acc["mae_vs_cbs"] = float(mae)
+            accepted.append(acc)
     return accepted, rejected
 
 
@@ -795,17 +878,18 @@ def extract_f6_f7_datasource(
         ("DLPNO-CBS", "DLPNO-CBS (ref.)", "black", "P", "ORCA CPU (6-leg CP)"),
     ]
 
+    mlff_sha = sha256_file(mlff_path)
     pareto_raw: list[dict[str, Any]] = []
     pareto_pending: list[dict[str, Any]] = []
     for key, disp, col_key, mk, hw_tag in pareto_specs:
         if key == "DLPNO-CBS":
-            mae_val = 0.020
-            is_ref_floor = True
+            mae_val = None
+            is_ref_floor = False
         else:
             mae_val = float(stats_vs_cbs[key]["mae"])
             is_ref_floor = False
 
-        if key in mlff_wall_s:
+        if key in mlff_wall_s and mae_val is not None:
             pareto_raw.append(
                 {
                     "key": key,
@@ -815,32 +899,43 @@ def extract_f6_f7_datasource(
                     "hardware_tag": hw_tag,
                     "status": "MEASURED",
                     "is_measured": True,
+                    "is_synthetic": False,
                     "wall_time_s": mlff_wall_s[key]["mean_wall_s"],
                     "mean_wall_s": mlff_wall_s[key]["mean_wall_s"],
                     "mae_vs_cbs": mae_val,
                     "is_reference_precision_floor": is_ref_floor,
+                    "source_sha256": mlff_sha,
                     "wall_source": f"mlff_benchmark_full.csv mean wall_s (hcooh-hsh, N={n_isos})",
                 }
             )
-        elif key in qm_measured_valid:
+        elif key in qm_measured_valid and mae_val is not None:
             qrec = qm_measured_valid[key]
-            pareto_raw.append(
-                {
-                    "key": key,
-                    "display": disp,
-                    "color_key": col_key,
-                    "marker": mk,
-                    "hardware_tag": qrec["hardware_tag"],
-                    "status": "MEASURED",
-                    "is_measured": True,
-                    "wall_time_s": qrec["mean_wall_s"],
-                    "mean_wall_s": qrec["mean_wall_s"],
-                    "mae_vs_cbs": mae_val,
-                    "is_reference_precision_floor": is_ref_floor,
-                    "wall_source": qrec["provenance"],
-                }
-            )
+            qpt: dict[str, Any] = {
+                "key": key,
+                "display": disp,
+                "color_key": col_key,
+                "marker": mk,
+                "hardware_tag": qrec["hardware_tag"],
+                "status": "MEASURED",
+                "is_measured": True,
+                "is_synthetic": False,
+                "wall_time_s": qrec["mean_wall_s"],
+                "mean_wall_s": qrec["mean_wall_s"],
+                "mae_vs_cbs": mae_val,
+                "is_reference_precision_floor": is_ref_floor,
+                "wall_source": qrec["provenance"],
+            }
+            if qrec.get("source_sha256") is not None:
+                qpt["source_sha256"] = qrec["source_sha256"]
+            if qrec.get("log_sha256") is not None:
+                qpt["log_sha256"] = qrec["log_sha256"]
+            pareto_raw.append(qpt)
         else:
+            pending_reason = (
+                "PENDING: reference method (MAE=0 by definition; requires measured wall-time logs)"
+                if key == "DLPNO-CBS"
+                else qm_pending_records[key]["provenance"]
+            )
             pareto_pending.append(
                 {
                     "key": key,
@@ -854,11 +949,13 @@ def extract_f6_f7_datasource(
                     "mean_wall_s": None,
                     "mae_vs_cbs": mae_val,
                     "is_reference_precision_floor": is_ref_floor,
-                    "wall_source": qm_pending_records[key]["provenance"],
+                    "wall_source": pending_reason,
                 }
             )
 
-    pareto_points = compute_pareto_frontier(pareto_raw)
+    pareto_valid, pareto_rejected = enforce_measured_pareto_points(pareto_raw)
+    pareto_pending.extend(pareto_rejected)
+    pareto_points = compute_pareto_frontier(pareto_valid)
 
     # 7. F7(b) Measured-Only Campaign Wall-Times + honest PENDING rows
     candidate_measured: list[dict[str, Any]] = [
@@ -873,6 +970,7 @@ def extract_f6_f7_datasource(
             "campaign_min": mlff_wall_s["MACE-OFF-23L"]["campaign_min"],
             "is_measured": True,
             "is_synthetic": False,
+            "source_sha256": mlff_sha,
             "provenance": f"mlff_benchmark_full.csv exact sum(wall_s) over {n_isos} working isomers",
         }
     ]

@@ -325,6 +325,47 @@ def test_f7_real_orca_walltime_parser_pending_and_rejects_fabricated(tmp_path: P
         verify_and_extract_f6_f7.assert_measured_walltime_only(measured_valid + [parsed["DLPNO-CBS"]])
 
 
+    # 5. Mode C fails closed without 64-hex digest or explicit measured campaign_min/total_wall_s
+    mode_c_bad = {
+        "levels": {
+            "revDSD": {
+                "status": "MEASURED",
+                "is_measured": True,
+                "wall_time_s": 753.8,
+                "hardware_tag": "ORCA CPU",
+                "provenance": "unhashed claim",
+            },
+            "r2SCAN-3c": {
+                "status": "MEASURED",
+                "is_measured": True,
+                "wall_time_s": 77.2,
+                "source_sha256": "a" * 64,
+                "hardware_tag": "ORCA CPU",
+                "provenance": "missing campaign_min total",
+            },
+        }
+    }
+    parsed_bad = verify_and_extract_f6_f7.parse_walltime_from_manifest(mode_c_bad, n_isomers=8)
+    assert parsed_bad["revDSD"]["status"] == "PENDING"
+    assert parsed_bad["r2SCAN-3c"]["status"] == "PENDING"
+
+    # 6. Panel F7(a) fail-closed gate demotes stale Drive JSON unverified/per-leg points to PENDING
+    import matplotlib.pyplot as plt
+
+    from cochem_scribe.figures._common import load_pubstyle
+    from cochem_scribe.figures.vdw import panel_f7_a_pareto
+
+    fig_chk, ax_chk = plt.subplots(figsize=(6, 4))
+    res_stale_a = panel_f7_a_pareto.draw_panel(ax_chk, f67_ds, load_pubstyle())
+    rendered_a_texts = " ".join(t.get_text() for t in ax_chk.texts)
+    plt.close(fig_chk)
+    assert "DLPNO-CBS" not in res_stale_a["pareto_keys"]
+    assert "DLPNO-CBS" in res_stale_a["pending_keys"]
+    assert "1641s" not in rendered_a_texts
+    assert "s/leg x" not in rendered_a_texts
+    assert "ref. floor" not in rendered_a_texts
+
+
 # ---------------------------------------------------------------------------
 # 4. W2-AUDIT Polish Fixes on F4 & F5 (Subtitle Hygiene + Notch-Free 3D VdW Shell)
 # ---------------------------------------------------------------------------
@@ -431,41 +472,54 @@ def test_real_render_vdw_f1_f2_f3abc_f6_f7_f8_f9_fs1_fs2_fs3(tmp_path: Path) -> 
     pdf_f3c, png_f3c = assemble_f3c.assemble_f3c(f3c_ds, tmp_path / "f3c")
     _assert_pub_png_and_pdf(png_f3c, pdf_f3c)
 
-    # F6 & F7 (Benchmark & Pareto measured-walltime-only; strip stale per-leg derived row into PENDING)
+    # F6 & F7 (Regenerate clean F6/F7 datasource via extract_f6_f7_datasource from real CSVs — zero stale JSON)
+    import shutil
+
+    import matplotlib.pyplot as plt
+
+    from cochem_scribe.figures._common import load_pubstyle
+    from cochem_scribe.figures.vdw import panel_f7_a_pareto, panel_f7_b_walltime
+
     f67_ds = STAGING_ROOT / "scribe_v1_W1D_F6_F7" / "f6_f7_datasource.json"
     res_f6 = assemble_f6.assemble_f6(None, tmp_path / "f6", datasource_path=f67_ds)
     _assert_pub_png_and_pdf(res_f6["png"], res_f6["pdf"])
 
-    f67_payload = json.loads(f67_ds.read_text(encoding="utf-8"))
-    valid_wt, rejected_wt = verify_and_extract_f6_f7.enforce_measured_walltime_only(
-        f67_payload["f7_b_measured_walltime"]
-    )
-    assert len(valid_wt) == 4 and len(rejected_wt) == 1
-    f67_payload["f7_b_measured_walltime"] = valid_wt
-    f67_payload["f7_b_pending_walltime"] = [
-        {
-            "key": "DLPNO-CBS",
-            "stage_label": "DLPNO-CCSD(T1)/CBS\n(ORCA CPU 6-leg CP)",
-            "hardware_tag": "ORCA CPU (6-leg CP)",
-            "color_key": "#333333",
-            "status": "PENDING",
-            "wall_time_s": None,
-            "mean_wall_s": None,
-            "campaign_min": None,
-            "is_measured": False,
-            "is_synthetic": False,
-            "provenance": "PENDING: no raw 6-leg ORCA solver logs staged",
-        }
-    ]
-    f7_clean_ds = tmp_path / "f7" / "f6_f7_clean_datasource.json"
-    f7_clean_ds.parent.mkdir(parents=True, exist_ok=True)
-    f7_clean_ds.write_text(json.dumps(f67_payload, indent=2) + "\n", encoding="utf-8", newline="\n")
-    res_f7 = assemble_f7.assemble_f7(None, tmp_path / "f7", datasource_path=f7_clean_ds)
+    f7_real_in = tmp_path / "f7_real_inputs"
+    f7_real_in.mkdir(parents=True, exist_ok=True)
+    sample_tables_dir = STAGING_ROOT / "03_Current_vdW_Figures_Tables_and_Student_Audit_Designs" / "tables_and_ledger" / "sample_tables"
+    for fname in (
+        "hcooh-hsh_T1A_rel_energetics.csv",
+        "hcooh-hsh_T2A_rotational_constants.csv",
+        "hcooh-hsh_T_STAT_mlff_benchmark.csv",
+    ):
+        shutil.copy2(sample_tables_dir / fname, f7_real_in / fname)
+    real_mlff_csv = Path(os.environ.get("COCHEM_REAL_MLFF_CSV", r"D:\_orca_jobs\hcooh-hsh\method_comparison\mlff_benchmark_full.csv"))
+    assert real_mlff_csv.is_file(), f"Authentic mlff_benchmark_full.csv missing at {real_mlff_csv}"
+    shutil.copy2(real_mlff_csv, f7_real_in / "mlff_benchmark_full.csv")
+
+    f7_out_dir = tmp_path / "f7"
+    regen_ds = verify_and_extract_f6_f7.extract_f6_f7_datasource(f7_real_in, f7_out_dir)
+    regen_ds_path = f7_out_dir / "f6_f7_datasource.json"
+    assert regen_ds_path.is_file()
+    res_f7 = assemble_f7.assemble_f7(None, f7_out_dir, datasource_path=regen_ds_path)
     _assert_pub_png_and_pdf(res_f7["png"], res_f7["pdf"])
     m7 = json.loads(res_f7["manifest"].read_text(encoding="utf-8"))
     assert m7["measured_walltime_only"] is True
-    assert m7["measured_bars"] == 4
-    assert m7["pending_bars"] == 1
+    assert m7["measured_bars"] >= 1
+    assert m7["pending_bars"] >= 1
+
+    # Verify zero fabricated/per-leg markers in BOTH F7 panels rendered from regenerated datasource
+    fig_f7_chk, (ax_f7a, ax_f7b) = plt.subplots(1, 2, figsize=(10, 4))
+    ps = load_pubstyle()
+    meta_a = panel_f7_a_pareto.draw_panel(ax_f7a, regen_ds, ps)
+    panel_f7_b_walltime.draw_panel(ax_f7b, regen_ds, ps)
+    panel_texts = " ".join(t.get_text() for ax_i in (ax_f7a, ax_f7b) for t in ax_i.texts)
+    plt.close(fig_f7_chk)
+    assert "DLPNO-CBS" not in meta_a["pareto_keys"]
+    assert "DLPNO-CBS" in meta_a["pending_keys"]
+    assert "s/leg x" not in panel_texts
+    assert "1641s" not in panel_texts
+    assert "ref. floor" not in panel_texts
 
     # F8 (PRE_PUBLICATION_PRE_SPECTRA tag)
     f8_ds = STAGING_ROOT / "scribe_v1_W3B_F3_F8" / "f3_f8_datasource.json"

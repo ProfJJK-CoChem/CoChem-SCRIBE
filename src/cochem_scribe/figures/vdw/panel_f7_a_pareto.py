@@ -14,6 +14,11 @@ from typing import Any
 
 import matplotlib.pyplot as plt
 
+from .verify_and_extract_f6_f7 import (
+    compute_pareto_frontier,
+    enforce_measured_pareto_points,
+)
+
 
 def _import_pubstyle(data_dir: Path | None = None):
     from .._common import load_pubstyle
@@ -46,13 +51,15 @@ PARETO_LABEL_OFFSETS: dict[str, tuple[float, float]] = {
 def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, Any]:
     """Draw Panel F7(a) onto the provided Axes using verified measured datasource JSON."""
     raw_pts = list(datasource.get("f7_a_pareto_points", []))
-    pts = [
-        p
-        for p in raw_pts
-        if str(p.get("status", "MEASURED")).upper() != "PENDING"
-        and p.get("mean_wall_s") is not None
-    ]
+    accepted_pts, demoted_pts = enforce_measured_pareto_points(raw_pts)
+    pts = compute_pareto_frontier(accepted_pts)
     pending_pts = list(datasource.get("f7_a_pending_points", []))
+    existing_pending_keys = {str(p.get("key", "")) for p in pending_pts}
+    for dem in demoted_pts:
+        dkey = str(dem.get("key", ""))
+        if dkey not in existing_pending_keys:
+            pending_pts.append(dem)
+            existing_pending_keys.add(dkey)
     n_isos = int(datasource["n_isomers"])
     complex_math = datasource.get("complex_math", "HCOOH\u2013H$_2$S")
 
