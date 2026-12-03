@@ -130,7 +130,12 @@ def _assert_pub_png_and_pdf(png_path: Path, pdf_path: Path, *, min_width_px: int
     assert h >= 600, f"Unexpectedly short PNG height {h} px for {png_path.name}"
 
     # Verify zero leaked mockup markers in generated binary artifacts
-    from tests.test_zero_mock_and_no_sim_gate import scan_mockup_bytes
+    gate_path = Path(__file__).resolve().parent / "test_zero_mock_and_no_sim_gate.py"
+    gate_spec = importlib.util.spec_from_file_location("_scribe_zero_mock_gate", gate_path)
+    assert gate_spec is not None and gate_spec.loader is not None
+    gate_mod = importlib.util.module_from_spec(gate_spec)
+    gate_spec.loader.exec_module(gate_mod)
+    scan_mockup_bytes = gate_mod.scan_mockup_bytes
 
     assert scan_mockup_bytes(png_path.read_bytes(), png_path.name) == []
     assert scan_mockup_bytes(pdf_path.read_bytes(), pdf_path.name) == []
