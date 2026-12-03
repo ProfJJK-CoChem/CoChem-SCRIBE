@@ -24,12 +24,12 @@ for _path in (LEGACY_ARCHIVE, REPO_ROOT):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-import scribe_doc_manager
-import scribe_figure_generator
-import scribe_inference
-import scribe_legacy_bundler
-import scribe_orchestration
-import scribe_payload_builder
+import scribe_doc_manager  # noqa: E402
+import scribe_figure_generator  # noqa: E402
+import scribe_inference  # noqa: E402
+import scribe_legacy_bundler  # noqa: E402
+import scribe_orchestration  # noqa: E402
+import scribe_payload_builder  # noqa: E402
 
 
 def test_payload_builder_crossref_caching(tmp_path: Path) -> None:

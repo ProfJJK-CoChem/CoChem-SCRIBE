@@ -372,7 +372,6 @@ def build_manuscript_starters(
     ledger_path: str | Path | None = None,
     extra_tables: Sequence[str] = (),
     extra_figures: Sequence[str] = (),
-    force_citation_fallback: bool = False,
 ) -> dict[str, Any]:
     """Generate complete deterministic manuscript starter bundle (`methods`, `experimental`, `results`, `.bib`)."""
     out_root = Path(out_dir)
@@ -404,7 +403,6 @@ def build_manuscript_starters(
     cit_receipt = generate_citations_bundle(
         combined_methods,
         out_root,
-        force_fallback=force_citation_fallback,
     )
 
     methods_tex, methods_md = generate_methods_starter(

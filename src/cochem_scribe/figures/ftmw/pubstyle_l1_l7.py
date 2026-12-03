@@ -6,7 +6,6 @@ from __future__ import annotations
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 
-
 # Okabe-Ito inspired colorblind-safe publication palette
 PALETTE = {
     "L1": "#56B4E9",        # Sky blue (Equilibrium wB97X-V)

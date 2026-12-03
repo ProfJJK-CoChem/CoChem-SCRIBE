@@ -97,7 +97,7 @@ def audit_farir_exclusion(
             for k, v in obj.items():
                 _scan_obj(f"{prefix}.{k}" if prefix else str(k), k)
                 _scan_obj(f"{prefix}.{k}" if prefix else str(k), v)
-        elif isinstance(obj, (list, tuple)):
+        elif isinstance(obj, list | tuple):
             for i, item in enumerate(obj):
                 _scan_obj(f"{prefix}[{i}]", item)
 

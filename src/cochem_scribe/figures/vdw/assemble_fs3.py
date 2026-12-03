@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
 from . import panel_fs3_a_jet_network as p_fs3a
 from . import panel_fs3_b_isotopes as p_fs3b
 from . import verify_and_extract_vdw_extended as layer1

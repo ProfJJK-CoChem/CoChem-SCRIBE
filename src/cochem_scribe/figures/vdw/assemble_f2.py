@@ -15,7 +15,8 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyBboxPatch
 
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
 from .panel_f2_a_ladder import render_f2_a_ladder
 from .panel_f2_b_zpe import render_f2_b_zpe
 from .verify_and_extract_f1_f2 import extract_f1_f2_datasource

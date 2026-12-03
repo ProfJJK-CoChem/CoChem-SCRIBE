@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .package import (
     PUBLICATION_PACKAGE_SCHEMA,
+    BundleState,
     BundleStatus,
     ByteSpanProvenance,
     PublicationArtifactEntry,
@@ -40,6 +41,7 @@ __all__ = [
     "SCHEMA_NUMERIC_COLUMNS",
     "SCHEMA_PROJECTS",
     "SCHEMA_TEXT_COLUMNS",
+    "BundleState",
     "BundleStatus",
     "ByteSpanProvenance",
     "EnergyResultRow",

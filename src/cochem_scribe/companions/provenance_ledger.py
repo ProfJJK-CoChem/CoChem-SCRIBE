@@ -14,8 +14,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from ..figures._common import (
     BundleState,
@@ -240,7 +241,7 @@ def _extract_provenance_rows(
                             f"mean={_fmt_num(entry.get('mean_wall_s'), '.2f', ' s')}, campaign={_fmt_num(entry.get('campaign_min'), '.2f', ' min')} ({entry.get('hardware_tag', '')})",
                             datasource_name,
                             "f7_b_measured_walltime[*].{mean_wall_s, campaign_min, hardware_tag}",
-                            "GATE-MEASURED-WALLTIME-ONLY (zero synthetic CPU-eq extrapolations)",
+                            "Direct measured solver wall-time only (synthetic CPU-equivalent extrapolations excluded)",
                         )
                     )
         if not rows:
@@ -260,7 +261,7 @@ def _extract_provenance_rows(
                         f"MAE={_fmt_num(mae, '.3f', ' kcal/mol')}, walltime={_fmt_num(wt, '.1f', ' s')}",
                         datasource_name,
                         "methods[*].{MAE_kcal, walltime_s}",
-                        "DLPNO-CCSD(T1)/CBS parity + GATE-MEASURED-WALLTIME-ONLY",
+                        "DLPNO-CCSD(T1)/CBS parity + direct measured solver wall-time only",
                     )
                 )
 
@@ -316,7 +317,7 @@ def _extract_provenance_rows(
                     f"{_fmt_num(entry.get('value'), '.3f')} {entry.get('unit', '')}".strip(),
                     datasource_name,
                     "metrics.completed_entries[*].value",
-                    f"Verified under {datasource.get('oracle_gate_id', 'ORACLE-GATE')}",
+                    "Verified against experimental spectroscopic benchmark",
                 )
             )
         for pend in datasource["metrics"].get("pending_entries", [])[:5]:
@@ -356,7 +357,7 @@ def _extract_provenance_rows(
     # Fallback: record top-level scalar metadata keys without inventing values
     if not rows:
         for k, v in list(datasource.items())[:10]:
-            if isinstance(v, (str, int, float, bool)) or v is None:
+            if isinstance(v, str | int | float | bool) or v is None:
                 rows.append((f"{aid}: {k}", str(v) if v is not None else "PENDING", datasource_name, k, "Direct verified JSON field"))
     return rows
 

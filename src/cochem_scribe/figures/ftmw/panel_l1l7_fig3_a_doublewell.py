@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -14,7 +15,7 @@ import numpy as np
 from .pubstyle_l1_l7 import PALETTE, apply_pubstyle, style_axes
 
 
-def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render Panel (a) Double-Well Ring-Puckering Schematic onto an Axes."""
     style_axes(ax, grid_axis="none")
 
@@ -127,7 +128,7 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
     ax.legend(loc="lower right", fontsize=7.0, frameon=True)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 3 Panel (a)")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

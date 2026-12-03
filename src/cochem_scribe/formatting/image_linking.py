@@ -2,6 +2,7 @@
 import re
 from pathlib import Path
 
+
 class BrokenImageReferenceError(Exception):
     pass
 def preflight_latex_ast(latex_content: str, search_dir: str | Path) -> str:
@@ -12,7 +13,6 @@ def preflight_latex_ast(latex_content: str, search_dir: str | Path) -> str:
         img_path = match.group(1)
         # Assuming the path in latex is relative to search_dir or just a filename
         path_obj = Path(img_path)
-        filename = path_obj.name
         stem = path_obj.stem
         
         full_path = search_dir / img_path

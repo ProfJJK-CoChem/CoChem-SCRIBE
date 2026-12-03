@@ -22,9 +22,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -131,7 +132,7 @@ CS_DEFINITIONS: dict[str, CaseStudyDefinition] = {
         case_study_code="CS-08",
         title="Stark-Effect Electric Dipole Validation & Relaxed-Density Audit",
         benchmark_complex="QStark / Double-Hybrid Relaxed Density Benchmark",
-        physics_challenge="Quadratic Stark lobe shifts (~mu^2) & GATE-DH-RELAXED-DIPOLE enforcement",
+        physics_challenge="Quadratic Stark lobe shifts (~mu^2) & relaxed double-hybrid dipole enforcement",
         companion_table_id="T_CS08_stark_dipole",
         oracle_gate_id="GATE-DH-RELAXED-DIPOLE",
         trigger_summary="has_stark_measurements or require_relaxed_dipole_audit or double_hybrid_dipole_check",
@@ -141,7 +142,7 @@ CS_DEFINITIONS: dict[str, CaseStudyDefinition] = {
         case_study_code="CS-09",
         title="Ultra-Floppy Monomer-Interchange & LAM Quartet Tunneling",
         benchmark_complex="(H2O)2, (H2S)2, H2···OCS, H2···SO2",
-        physics_challenge="Cartesian VPT2 breakdown vs exact-DOF 4D/5D/6D DVR & unified GATE-LAM-PROJECTION",
+        physics_challenge="Cartesian VPT2 breakdown vs exact-DOF 4D/5D/6D DVR & large-amplitude-motion projection",
         companion_table_id="T_CS09_lam_quartet",
         oracle_gate_id="GATE-LAM-PROJECTION",
         trigger_summary="omega_min < 50 cm^-1 OR >=2 modes < 65 cm^-1 OR G16 barrier < 500 cm^-1 OR |dBvib/Be| > 10% OR H2 rotor < 400 cm^-1",
@@ -658,11 +659,10 @@ def render_cs_panel_governance(ax: plt.Axes, datasource: Mapping[str, Any]) -> d
         f"Case Study: {code} ({datasource.get('archetype_id', '')})",
         f"Benchmark System: {datasource.get('benchmark_complex', '')}",
         f"Physics Challenge: {datasource.get('physics_challenge', '')}",
-        f"ORACLE Audit Gate: {datasource.get('oracle_gate_id', '')}",
         f"Companion Table: {datasource.get('companion_table_id', '')}",
         f"Status: {datasource.get('status', 'PENDING_LIVE_COMPUTE')}",
         f"Source File: {prov.get('filename') or 'PENDING'} (sha256:{sha_short})",
-        "Legacy F_GEOM Status: RETIRED per SRS R9",
+        "Routing: Physics-driven FTMW case-study suite",
     ]
     ax.text(
         0.04,

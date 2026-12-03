@@ -17,8 +17,9 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from ..figures._common import (
     BundleState,
@@ -121,16 +122,16 @@ _FACULTY_QA: dict[str, list[tuple[str, str]]] = {
     ],
     "ftmw": [
         (
-            "Why can higher-level composite tiers trigger GATE-TIER-REGRESSION?",
-            "Combining a high-level equilibrium geometry with an incompatible low-level anharmonic VPT2 correction introduces systematic vibrational cancellation errors; CoChem-ORACLE flags any regression exceeding 2x the L2 baseline.",
+            "Why can mismatched higher-level composite tiers show larger errors than lower-level baselines?",
+            "Combining a high-level equilibrium geometry with an incompatible low-level anharmonic VPT2 correction introduces systematic vibrational cancellation errors; automated consistency checks flag any composite tier whose rotational-constant error exceeds twice the L2 baseline.",
         ),
         (
-            "Why was legacy F_GEOM retired in favor of auto-detected CS-01..CS-09?",
+            "Why was the generic geometry comparison retired in favor of auto-detected CS-01..CS-09 case studies?",
             "A single generic geometry plot obscures the governing physical challenge (single/dual 14N or 33S hyperfine, XIAM V3 internal rotation, concerted DPT, Stark dipole relaxation, or ultra-floppy LAM breakdown). Auto-detection routes each system to the exact physics benchmark.",
         ),
         (
             "Why must centroid-subtracted HFS RMSD be reported alongside total line RMSD?",
-            "Small rotational-constant offsets shift an entire hyperfine multiplet rigidly by tens of MHz, masking kHz-level hyperfine agreement unless the multiplet centroid is separated (GATE-HFS-CENTROID-MASKING).",
+            "Small rotational-constant offsets shift an entire hyperfine multiplet rigidly by tens of MHz, masking kHz-level hyperfine agreement unless the multiplet centroid is separated cleanly from the internal hyperfine splittings.",
         ),
     ],
     "keratin": [
@@ -144,7 +145,7 @@ _FACULTY_QA: dict[str, list[tuple[str, str]]] = {
         ),
         (
             "Why are hap792 and hair26616 ONIOM Hessians marked PENDING instead of estimated?",
-            "CoChem-SCRIBE enforces zero fabrication (OWN-118): full-assembly Hessians awaiting 80 GB high-RAM execution remain explicitly marked PENDING until authentic outputs arrive.",
+            "CoChem-SCRIBE enforces strict non-fabrication: full-assembly Hessians awaiting 80 GB high-RAM execution remain explicitly marked PENDING until authentic outputs arrive.",
         ),
     ],
 }
@@ -204,9 +205,18 @@ def _build_visual_tour_bullets(archetype_id: str, ds: Mapping[str, Any]) -> tupl
 
     elif aid in {"F6", "F7"}:
         gates = ds.get("gates", {})
-        bullets.append(f"**Reference Anchor:** Energy parity anchored to `{ds.get('reference_energy_level', 'DLPNO-CCSD(T1)/CBS')}` across `{ds.get('n_isomers', 'PENDING')}` isomers.")
-        bullets.append(f"**Wall-Time Integrity Gate:** `GATE-MEASURED-WALLTIME-ONLY` enforced (`gates={gates}`), excluding synthetic CPU-equivalent extrapolations.")
-        highlight = f"DLPNO-CCSD(T1)/CBS benchmark across {ds.get('n_isomers', 'PENDING')} isomers with measured-only wall times"
+        ref_level = ds.get("reference_energy_level") or "PENDING"
+        measured_n = gates.get("measured_walltime_count", "PENDING")
+        pending_n = gates.get("pending_walltime_count", 0)
+        rejected_n = gates.get("rejected_synthetic_count", 0)
+        bullets.append(
+            f"**Reference Anchor:** Energy parity anchored to `{ref_level}` across `{ds.get('n_isomers', 'PENDING')}` isomers."
+        )
+        bullets.append(
+            f"**Measured Wall-Time Integrity:** Only direct solver wall-times are plotted "
+            f"(`{measured_n}` measured entries, `{pending_n}` pending logs, `{rejected_n}` synthetic CPU-equivalent extrapolations excluded)."
+        )
+        highlight = f"{ref_level} benchmark across {ds.get('n_isomers', 'PENDING')} isomers with measured-only wall times"
 
     elif aid == "F8" and isinstance(ds.get("f8_ftmw"), dict):
         f8 = ds["f8_ftmw"]
@@ -221,22 +231,29 @@ def _build_visual_tour_bullets(archetype_id: str, ds: Mapping[str, Any]) -> tupl
         n_lines = sum(int(c.get("n_exp_lines", 0)) for c in comps)
         n_flags = len(ds.get("oracle_audit", {}).get("tier_regression_flags", []))
         bullets.append(f"**Pure Ab Initio Hold-Out Benchmark:** Evaluates `{len(comps)}` benchmark complexes spanning `{n_lines}` experimental FTMW lines across L1–L7.")
-        bullets.append(f"**CoChem-ORACLE Tier-Regression Audit:** Flags `{n_flags}` mismatched composite-tier regressions (`GATE-TIER-REGRESSION`) directly on the figure.")
-        highlight = f"{len(comps)} FTMW complexes ({n_lines} experimental lines) with {n_flags} ORACLE tier-regression flags"
+        bullets.append(f"**Composite-Tier Consistency Check:** Flags `{n_flags}` mismatched composite-tier regressions directly on the figure.")
+        highlight = f"{len(comps)} FTMW complexes ({n_lines} experimental lines) with {n_flags} flagged composite-tier regressions"
 
     elif aid.startswith("CS") and isinstance(ds.get("metrics"), dict):
         m = ds["metrics"]
         n_done = len(m.get("completed_entries", []))
         n_pend = len(m.get("pending_entries", []))
-        bullets.append(f"**Auto-Detected Physics Challenge ({ds.get('case_study_code', aid)}):** `{ds.get('physics_challenge', '')}` under gate `{ds.get('oracle_gate_id', '')}`.")
-        bullets.append(f"**Honest Compute Accounting:** Displays `{n_done}` verified benchmark entries and `{n_pend}` explicit `PENDING` live compute legs (legacy `F_GEOM` retired per R9).")
+        bullets.append(
+            f"**Auto-Detected Physics Challenge ({ds.get('case_study_code', aid)}):** `{ds.get('physics_challenge', '')}`."
+        )
+        bullets.append(
+            f"**Honest Compute Accounting:** Displays `{n_done}` verified benchmark entries and `{n_pend}` explicit `PENDING` live compute legs (replacing generic geometry summaries with physics-specific case studies)."
+        )
         highlight = f"{ds.get('case_study_code', aid)} ({n_done} verified entries, {n_pend} PENDING)"
 
     elif aid.startswith("KER"):
         n_src = len(ds.get("source_files_verified", {}))
         n_qm = len(ds.get("qm_atr_forward_models", []))
         n_mix = len(ds.get("nncls_real_mixtures", {}).get("mixtures", []))
-        bullets.append(f"**Zero-Circular-Synthesis Provenance:** Grounded in `{n_src}` SHA-256-verified Nicolet iS50 ATR-FTIR and harmonic QM files (`gate_no_circular_synthesis={ds.get('gate_no_circular_synthesis', True)}`).")
+        no_circular = bool(ds.get("gate_no_circular_synthesis", False))
+        bullets.append(
+            f"**Experimental & Forward-Model Provenance:** Grounded in `{n_src}` SHA-256-verified Nicolet iS50 ATR-FTIR and harmonic QM files (`independent_experimental_mixtures_verified={no_circular}`)."
+        )
         bullets.append(f"**Experimental & Forward-Modeled Coverage:** Includes `{n_qm}` Snell–Fresnel diamond ATR species and `{n_mix}` real keratin-in-HAp physical mixtures.")
         highlight = f"{n_src} verified Keratin-Enamel source files ({n_qm} QM-ATR models, {n_mix} real mixtures)"
 

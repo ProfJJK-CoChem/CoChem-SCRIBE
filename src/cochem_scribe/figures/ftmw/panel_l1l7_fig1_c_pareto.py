@@ -5,20 +5,21 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 
 from .pubstyle_l1_l7 import PALETTE, apply_pubstyle, style_axes
 
 
-def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render Panel (c) True Non-Dominated Pareto Front onto an Axes."""
     style_axes(ax, grid_axis="both")
 
-    common: List[Dict[str, Any]] = datasource["pareto_common_fm_co2"]
-    full5: List[Dict[str, Any]] = datasource["pareto_full5"]
+    common: list[dict[str, Any]] = datasource["pareto_common_fm_co2"]
+    full5: list[dict[str, Any]] = datasource["pareto_full5"]
 
     ax.set_xscale("log")
     ax.set_xlim(0.65, 360.0)
@@ -132,10 +133,10 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
             edgecolor="#FFFFFF",
             linewidth=0.9,
             zorder=7,
-            label="Dominated & GATE-TIER-REGRESSION (L4/L5)",
+            label="Dominated composite-tier regression (L4/L5)",
         )
         ax.annotate(
-            "L4 & L5: 131.5 MHz\nGATE-TIER-REGRESSION\n(revDSD Be + B3LYP VPT2\nmismatch; dominated by L2/L3)",
+            "L4 & L5: 131.5 MHz\nComposite-tier regression\n(revDSD Be + B3LYP VPT2\nmismatch; dominated by L2/L3)",
             xy=(27.5, 134.0),
             xytext=(34.0, 215.0),
             fontsize=7.0,
@@ -168,7 +169,7 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
     ax.legend(loc="lower right", fontsize=6.7, frameon=True)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 1 Panel (c)")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

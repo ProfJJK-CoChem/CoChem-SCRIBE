@@ -11,14 +11,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import List, Set, Tuple
 
-import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
+import matplotlib.pyplot as plt
 import numpy as np
 
 from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
-
 
 ELEMENT_COLORS = {
     "H": "#d9d9d9",
@@ -31,11 +29,11 @@ ELEMENT_COLORS = {
 }
 
 
-def parse_index_spec(spec: str, index_base: int = 1) -> Set[int]:
+def parse_index_spec(spec: str, index_base: int = 1) -> set[int]:
     """Parse comma-separated indices and inclusive ranges like '1-12,18,22-25' into 0-based indices."""
     if not spec or not spec.strip():
         raise ValueError("Explicit --qm-indices must be non-empty; coordinate heuristics are forbidden.")
-    indices: Set[int] = set()
+    indices: set[int] = set()
     for token in spec.split(","):
         token = token.strip()
         if not token:
@@ -63,13 +61,13 @@ def parse_index_spec(spec: str, index_base: int = 1) -> Set[int]:
     return indices
 
 
-def load_xyz(xyz_path: Path) -> Tuple[List[str], np.ndarray]:
+def load_xyz(xyz_path: Path) -> tuple[list[str], np.ndarray]:
     lines = xyz_path.read_text(encoding="utf-8").splitlines()
     if len(lines) < 3:
         raise ValueError(f"Malformed XYZ file: {xyz_path}")
     n_atoms = int(lines[0].strip())
-    symbols: List[str] = []
-    coords: List[List[float]] = []
+    symbols: list[str] = []
+    coords: list[list[float]] = []
     for line in lines[2 : 2 + n_atoms]:
         parts = line.split()
         if len(parts) < 4:
@@ -92,7 +90,7 @@ def render_f1(
     out_pdf: Path = Path("Keratin_F1_Authentic.pdf"),
     title: str = "Keratin–Enamel–Saliva 3-Layer ONIOM Interface (Explicit Layer Partition)",
     bundle_state: str | BundleState = BundleState.AWAITING_HUMAN_VERIFICATION,
-) -> Tuple[Path, Path]:
+) -> tuple[Path, Path]:
     if raw_oniom_png is None and xyz_path is None:
         raise ValueError("Must supply either --raw-oniom-png or --xyz with explicit --qm-indices.")
 

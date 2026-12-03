@@ -814,7 +814,7 @@ def render_kinetic_rxn_profile(
     verified_count = len(verified_points)
     pending_states = [p.state for p in unverified]
     status_tag = (
-        f"5/5 VERIFIED" if not pending_states else f"{verified_count}/5 VERIFIED | PENDING: {','.join(pending_states)}"
+        "5/5 VERIFIED" if not pending_states else f"{verified_count}/5 VERIFIED | PENDING: {','.join(pending_states)}"
     )
     footer = (
         f"Provenance | stationary_table.csv SHA-256: {input_sha256[:16]}... | "

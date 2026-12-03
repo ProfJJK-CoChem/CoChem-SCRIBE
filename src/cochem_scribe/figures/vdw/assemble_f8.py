@@ -9,15 +9,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
-from . import panel_f8_a_spectra
-from . import panel_f8_b_quadrupole
-
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
+from . import panel_f8_a_spectra, panel_f8_b_quadrupole
 
 PRE_PUBLICATION_TAG = "PRE_PUBLICATION_PRE_SPECTRA"
 

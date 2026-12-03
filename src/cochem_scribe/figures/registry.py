@@ -13,7 +13,8 @@ FTMW challenge case studies ``CS01``–``CS09``.
 
 from __future__ import annotations
 
-from typing import Any, Callable, NamedTuple
+from collections.abc import Callable
+from typing import Any, NamedTuple
 
 from .ftmw import (
     assemble_l1_l7_fig1,

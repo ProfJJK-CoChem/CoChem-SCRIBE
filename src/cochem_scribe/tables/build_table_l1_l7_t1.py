@@ -284,8 +284,8 @@ def generate_l1_l7_table1_tabular(ds: dict[str, Any]) -> str:
                 r"(zero experimental grafting, zero SPFIT). Tiers: L1 $\omega$B97X-V/def2-TZVPP $B_e$; "
                 r"L2 + GPU VPT2; L3 + Specialist Physics (EFG HFS / 1D-DVR / LAM projection); "
                 r"L4/L5 revDSD-PBEP86-D4/jun-cc-pV(T+d)Z composite; L6/L7 DLPNO-CCSD(T1)/TightPNO/aug-cc-pVTZ. "
-                r"$^{\dagger}$Flagged \texttt{AUDIT FAIL} by CoChem-ORACLE \texttt{GATE-TIER-REGRESSION} "
-                r"(revDSD $B_e$ paired with mismatched B3LYP-D4 VPT2 $\Delta B_{\mathrm{vib}}$). "
+                r"$^{\dagger}$Composite-tier accuracy regression "
+                r"(revDSD $B_e$ paired with mismatched B3LYP-D4 VPT2 $\Delta B_{\mathrm{vib}}$; exceeds $2\times$ L2 baseline). "
                 r"Q = queued tier; PEND = hold-out line list pending ($\mathrm{HCOOH\cdots NH_3}$ $B_0$ constants completed).\par}"
             ),
         ]

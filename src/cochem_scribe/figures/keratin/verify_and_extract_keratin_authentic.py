@@ -10,17 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import nnls
 
-
-DRIVE_PROVENANCE: Dict[str, str] = {
+DRIVE_PROVENANCE: dict[str, str] = {
     "20261015_keratin_Farid_32-1pack.csv": "1ZrAg_AJtH2VE1mEE-g7wuxYv-m8s9CG1",
     "20261015_keratin_Farid_32-2pack.csv": "1jIOenQrv25KVOlpO3oEdgrA1uWPzIhzU",
     "20261015_keratin_Farid_32-3pack.csv": "14nVRSHdfNF6agDFlaTkA8PtumYLKCIny",
@@ -53,15 +50,15 @@ DRIVE_PROVENANCE: Dict[str, str] = {
     "harmonic_sp4c_enamel_btype_carbonate_apatite.csv": "1yH58XY5H0mIr7Gf9Xty4xasiDAeAzxjf",
 }
 
-HAIR_PACK_FILES: List[Tuple[int, str]] = [
+HAIR_PACK_FILES: list[tuple[int, str]] = [
     (i, f"20261015_keratin_Farid_32-{i}pack.csv") for i in range(1, 8)
 ]
 
-HAP_PACK_FILES: List[Tuple[int, str]] = [
+HAP_PACK_FILES: list[tuple[int, str]] = [
     (i, f"2026-10-09-Marv-HA-64-10pack-{i:02d}.csv") for i in range(1, 11)
 ]
 
-MIXTURE_FILES: List[Tuple[float, str, str]] = [
+MIXTURE_FILES: list[tuple[float, str, str]] = [
     (1.0, "1 wt% Ker / 99 wt% HAp", "20261016-99HA-01Ker-Marv-64scans-10pack.csv"),
     (5.0, "5 wt% Ker / 95 wt% HAp", "20261016-95HA-05Ker-Marv-64scans-10pack.csv"),
     (10.0, "10 wt% Ker / 90 wt% HAp", "20261029-90HA-10Ker-Marv-64scans-10pack.csv"),
@@ -69,7 +66,7 @@ MIXTURE_FILES: List[Tuple[float, str, str]] = [
     (50.0, "50 wt% Ker / 50 wt% HAp", "20261029-50HA-50Kar-Marv-64scans-10pack.csv"),
 ]
 
-QM_SPECIES: List[Dict[str, object]] = [
+QM_SPECIES: list[dict[str, object]] = [
     {
         "key": "sp1_alpha_amide",
         "label": "QM sp1: alpha-Amide / Disulfide (saliva)",
@@ -121,7 +118,7 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def load_ftir_csv(path: Path) -> Tuple[np.ndarray, np.ndarray]:
+def load_ftir_csv(path: Path) -> tuple[np.ndarray, np.ndarray]:
     df = pd.read_csv(path, comment="#")
     wn = df["wavenumber_cm1"].to_numpy(dtype=float)
     ab = df["absorbance"].to_numpy(dtype=float)
@@ -129,7 +126,7 @@ def load_ftir_csv(path: Path) -> Tuple[np.ndarray, np.ndarray]:
     return wn[order], ab[order]
 
 
-def load_kimmel_enamel(path: Path) -> Tuple[np.ndarray, np.ndarray]:
+def load_kimmel_enamel(path: Path) -> tuple[np.ndarray, np.ndarray]:
     df = pd.read_csv(path)
     wn = df["x_cm1"].to_numpy(dtype=float)
     ab = df["y"].to_numpy(dtype=float)
@@ -137,7 +134,7 @@ def load_kimmel_enamel(path: Path) -> Tuple[np.ndarray, np.ndarray]:
     return wn[order], ab[order]
 
 
-def load_s1e_keratin(path: Path) -> Tuple[np.ndarray, np.ndarray]:
+def load_s1e_keratin(path: Path) -> tuple[np.ndarray, np.ndarray]:
     df = pd.read_csv(path)
     wn = df["wavenumber_cm1"].to_numpy(dtype=float)
     ab = df["derived_pseudo_absorbance_logT"].to_numpy(dtype=float)
@@ -145,7 +142,7 @@ def load_s1e_keratin(path: Path) -> Tuple[np.ndarray, np.ndarray]:
     return wn[order], ab[order]
 
 
-def load_qm_harmonics(path: Path) -> Tuple[np.ndarray, np.ndarray]:
+def load_qm_harmonics(path: Path) -> tuple[np.ndarray, np.ndarray]:
     df = pd.read_csv(path)
     freq = df["frequency_cm_inverse"].to_numpy(dtype=float)
     inten = df["intensity_km_mol"].to_numpy(dtype=float)
@@ -156,8 +153,8 @@ def load_qm_harmonics(path: Path) -> Tuple[np.ndarray, np.ndarray]:
 def forward_model_atr_from_qm(
     data_dir: Path,
     wn_grid: np.ndarray,
-    spec: Dict[str, object],
-) -> Dict[str, object]:
+    spec: dict[str, object],
+) -> dict[str, object]:
     if str(data_dir) not in sys.path:
         sys.path.insert(0, str(data_dir))
     import atr
@@ -228,7 +225,7 @@ def forward_model_atr_from_qm(
     }
 
 
-def run_real_nncls(data_dir: Path, wn_min: float = 900.0, wn_max: float = 1800.0) -> Dict[str, object]:
+def run_real_nncls(data_dir: Path, wn_min: float = 900.0, wn_max: float = 1800.0) -> dict[str, object]:
     """Run NN-CLS strictly on REAL measured keratin-in-HAp mixture CSVs."""
     x_ref, y_ha10 = load_ftir_csv(data_dir / "2026-10-09-Marv-HA-64-10pack-10.csv")
     _, y_ker7 = load_ftir_csv(data_dir / "20261015_keratin_Farid_32-7pack.csv")
@@ -297,9 +294,9 @@ def run_real_nncls(data_dir: Path, wn_min: float = 900.0, wn_max: float = 1800.0
     }
 
 
-def extract_all(data_dir: Path, out_dir: Path) -> Dict[str, object]:
+def extract_all(data_dir: Path, out_dir: Path) -> dict[str, object]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    provenance: Dict[str, Dict[str, object]] = {}
+    provenance: dict[str, dict[str, object]] = {}
     for fname, fid in DRIVE_PROVENANCE.items():
         p = data_dir / fname
         if not p.exists():

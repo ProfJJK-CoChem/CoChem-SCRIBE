@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional, Sequence, Tuple
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -32,7 +32,7 @@ def assemble_fig3(
     *,
     datasource: Path | None = None,
     bundle_state: str | BundleState = BundleState.AWAITING_HUMAN_VERIFICATION,
-) -> Tuple[Path, Path]:
+) -> tuple[Path, Path]:
     apply_pubstyle()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -106,7 +106,7 @@ def assemble_fig3(
     return out_png, out_pdf
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Assemble L1-L7 Figure 3")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

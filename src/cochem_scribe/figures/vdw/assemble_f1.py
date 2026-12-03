@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
 from .panel_f1_gallery import render_f1_gallery
 
 

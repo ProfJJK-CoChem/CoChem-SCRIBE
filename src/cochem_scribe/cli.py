@@ -138,11 +138,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ms.add_argument("--ledger", default=None, help="Optional path to figure_ledger.csv.")
     p_ms.add_argument("--tables", default=None, help="Optional comma-separated Table IDs to reference.")
     p_ms.add_argument("--figures", default=None, help="Optional comma-separated Figure IDs to reference.")
-    p_ms.add_argument(
-        "--force-fallback-citations",
-        action="store_true",
-        help="Use built-in DOI fallback citation catalog instead of cochem_base.",
-    )
 
     p_plug = sub.add_parser(
         "list-plugins",
@@ -218,27 +213,45 @@ def main(argv: Sequence[str] | None = None) -> int:
         plugin = resolve_pathway(args.pathway)
         slug = args.campaign_slug or plugin.default_campaign_slug
         tids = _parse_csv_list(args.tables)
-        if plugin.pathway_id == "rotational_torq":
-            results = export_l1_l7_tables(
-                data_dir=args.data_dir,
-                out_dir=args.out_dir,
-                campaign_slug=slug,
-                table_ids=tuple(tids) if tids else ("Table1_master", "Table3_challenge2"),
-                compile_pdf=not args.skip_pdf,
-                pdflatex_bin=args.pdflatex,
-            )
-        else:
-            results = export_vdw_tables(
-                data_dir=args.data_dir,
-                out_dir=args.out_dir,
-                campaign_slug=slug,
-                table_ids=tuple(tids) if tids else ("T1A", "T2A", "T3"),
-                compile_pdf=not args.skip_pdf,
-                pdflatex_bin=args.pdflatex,
-            )
+        try:
+            if plugin.pathway_id == "rotational_torq":
+                results = export_l1_l7_tables(
+                    data_dir=args.data_dir,
+                    out_dir=args.out_dir,
+                    campaign_slug=slug,
+                    table_ids=tuple(tids) if tids else ("Table1_master", "Table3_challenge2"),
+                    compile_pdf=not args.skip_pdf,
+                    pdflatex_bin=args.pdflatex,
+                )
+            else:
+                results = export_vdw_tables(
+                    data_dir=args.data_dir,
+                    out_dir=args.out_dir,
+                    campaign_slug=slug,
+                    table_ids=tuple(tids) if tids else ("T1A", "T2A", "T3"),
+                    compile_pdf=not args.skip_pdf,
+                    pdflatex_bin=args.pdflatex,
+                )
+        except (RuntimeError, FileNotFoundError) as exc:
+            err_payload = {
+                "pathway": plugin.pathway_id,
+                "campaign_slug": slug,
+                "overall_passed": False,
+                "error": str(exc),
+                "tables": [],
+            }
+            print(json.dumps(err_payload, indent=2))
+            return 1
+        all_ok = True
+        if not args.skip_pdf:
+            for r in results:
+                cr = r.compile_result
+                if cr is None or not cr.passed or cr.max_overfull_pt > 0.0:
+                    all_ok = False
         payload = {
             "pathway": plugin.pathway_id,
             "campaign_slug": slug,
+            "overall_passed": all_ok,
             "tables": [
                 {
                     "table_id": r.table_id,
@@ -251,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ],
         }
         print(json.dumps(payload, indent=2))
-        return 0
+        return 0 if all_ok else 1
 
     if args.command == "build-manuscript-starters":
         plugin = resolve_pathway(args.pathway)
@@ -265,7 +278,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             ledger_path=args.ledger,
             extra_tables=tuple(_parse_csv_list(args.tables) or ()),
             extra_figures=tuple(_parse_csv_list(args.figures) or ()),
-            force_citation_fallback=args.force_fallback_citations,
         )
         print(json.dumps(receipt, indent=2))
         return 0

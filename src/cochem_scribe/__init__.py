@@ -16,6 +16,7 @@ from .renderers import render_geom_comparison, render_kinetic_rxn_profile, sha25
 from .schema import (
     ENERGY_RESULTS_COLUMNS,
     PUBLICATION_PACKAGE_SCHEMA,
+    BundleState,
     BundleStatus,
     ByteSpanProvenance,
     PublicationPackageManifest,
@@ -35,6 +36,7 @@ __all__ = [
     "ENERGY_RESULTS_COLUMNS",
     "PATHWAY_IDS",
     "PUBLICATION_PACKAGE_SCHEMA",
+    "BundleState",
     "BundleStatus",
     "ByteSpanProvenance",
     "FarIRExclusionError",

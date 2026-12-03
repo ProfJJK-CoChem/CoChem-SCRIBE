@@ -11,18 +11,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib import patheffects
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 from matplotlib.patches import Arc, Circle, FancyArrowPatch
 from matplotlib.ticker import FixedLocator
-import numpy as np
 
 from .._common import pubstyle as ps
 
@@ -182,7 +181,6 @@ def render_panel(ax: plt.Axes, data: dict[str, Any], *, add_colorbar: bool = Tru
         col = family_colors.get(m["motif_family"], ps.OKABE_ITO["grey"])
         r_m = float(m["R_COM_xyz_A"])
         p_m = float(m["phi_COM_deg"])
-        e_m = float(m["dE_wB97XV_kcal"])
         ax.plot(
             np.radians(p_m), r_m, ls="none", marker="*", ms=9.0 if m.get("is_stacked") else 8.2,
             mfc=col, mec="#222222", mew=0.55, zorder=6, clip_on=False

@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
 from . import panel_fs1_sapt_led as p_fs1
 from . import verify_and_extract_vdw_extended as layer1
 

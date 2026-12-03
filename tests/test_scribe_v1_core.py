@@ -39,6 +39,7 @@ from cochem_scribe.plugins import (
 from cochem_scribe.schema import (
     ENERGY_RESULTS_COLUMNS,
     PUBLICATION_PACKAGE_SCHEMA,
+    BundleState,
     BundleStatus,
     PublicationPackageManifest,
     check_energy_results,
@@ -132,10 +133,14 @@ def test_pubstyle_v1_profiles_export_and_zero_ax_table(tmp_path: Path) -> None:
         "AIP_JCP",
         "RSC_PCCP",
         "JACS",
+        "JCTC",
+        "Nature",
         "JMS",
         "Poster_48x36",
         "Colloquium_16x9",
     }
+    assert ps.get_journal_profile("nature").name == "Nature"
+    assert ps.get_journal_profile("jctc").name == "JCTC"
 
     for prof_name in ps.JOURNAL_PROFILES:
         prof = ps.get_journal_profile(prof_name)
@@ -244,10 +249,12 @@ def test_energy_results_19col_schema_and_bytespan_provenance(tmp_path: Path) -> 
     reloaded = load_publication_manifest(m_path)
     assert reloaded.schema_id == "cochem-publication-package/1"
     assert reloaded.bundle_status == BundleStatus.AWAITING_HUMAN_VERIFICATION
+    assert BundleState is BundleStatus
     assert {s.value for s in BundleStatus} == {
         "AWAITING_HUMAN_VERIFICATION",
         "VERIFIED_FOR_PI_SIGNOFF",
         "PUBLICATION_READY",
+        "DRAFT_PENDING_DATA",
     }
 
 

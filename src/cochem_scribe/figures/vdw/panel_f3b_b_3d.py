@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.tri import Triangulation
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
-import numpy as np
 
 from .._common import pubstyle as ps
 

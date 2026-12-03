@@ -33,7 +33,8 @@ def build_figure(
     *,
     raw_3d_png: Path | None = None,
     bundle_state: str | BundleState = BundleState.AWAITING_HUMAN_VERIFICATION,
-) -> tuple[plt.Figure, tuple[plt.Axes, plt.Axes, plt.Axes]]:
+    allow_preview_retouch: bool = False,
+) -> tuple[plt.Figure, tuple[plt.Axes, plt.Axes, plt.Axes], dict[str, Any]]:
     ps = load_pubstyle()
     ps.use()
 
@@ -45,7 +46,14 @@ def build_figure(
     )
     fig.patch.set_facecolor("white")
 
-    panel_f5_a_3d.draw(ax_a, datasource, data_dir, raw_3d_png=raw_3d_png)
+    panel_a_meta = panel_f5_a_3d.draw(
+        ax_a,
+        datasource,
+        data_dir,
+        raw_3d_png=raw_3d_png,
+        bundle_state=bundle_state,
+        allow_preview_retouch=allow_preview_retouch,
+    )
     ax_a.set_aspect("equal", adjustable="datalim")
     ax_a.set_facecolor("white")
 
@@ -54,7 +62,7 @@ def build_figure(
 
     fig.subplots_adjust(left=0.015, right=0.985, top=0.88, bottom=0.14, wspace=0.38)
     stamp_bundle_footer(fig, bundle_state, "F5")
-    return fig, (ax_a, ax_b, ax_c)
+    return fig, (ax_a, ax_b, ax_c), panel_a_meta
 
 
 def assemble(
@@ -65,6 +73,7 @@ def assemble(
     raw_3d_png: Path | None = None,
     prefix: str = "hcooh-hsh",
     bundle_state: str | BundleState = BundleState.AWAITING_HUMAN_VERIFICATION,
+    allow_preview_retouch: bool = False,
 ) -> tuple[Path, Path]:
     ps = load_pubstyle()
     out_dir = Path(out_dir)
@@ -77,7 +86,13 @@ def assemble(
             ds_path = cand
     ds_obj = json.loads(ds_path.read_text(encoding="utf-8"))
 
-    fig, axes = build_figure(data_dir, ds_obj, raw_3d_png=raw_3d_png, bundle_state=bundle_state)
+    fig, axes, panel_a_meta = build_figure(
+        data_dir,
+        ds_obj,
+        raw_3d_png=raw_3d_png,
+        bundle_state=bundle_state,
+        allow_preview_retouch=allow_preview_retouch,
+    )
     titles = [ax.get_title() for ax in axes]
     pdf_path, png_path = ps.save(fig, out_dir / f"{prefix}_F5_modular", dpi=300, tight=False, close=True)
     write_figure_manifest(
@@ -89,7 +104,12 @@ def assemble(
         pdf_path=pdf_path,
         datasource_path=ds_path,
         bundle_state=bundle_state,
-        extra={"width_ratios": WIDTH_RATIOS, "panel_titles": titles, "w2_audit_polished": True},
+        extra={
+            "width_ratios": WIDTH_RATIOS,
+            "panel_titles": titles,
+            "panel_a_mode": panel_a_meta.get("mode"),
+            "image_retouched": bool(panel_a_meta.get("image_retouched", False)),
+        },
     )
     return pdf_path, png_path
 

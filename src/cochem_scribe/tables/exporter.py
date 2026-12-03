@@ -622,7 +622,7 @@ def export_l1_l7_tables(
             "title": "Master L1-L7 Pure Ab Initio Hold-Out Rotational Spectroscopy Benchmark",
             "caption": (
                 "Pure ab initio hold-out transition RMSD (MHz) and signed rotational-constant error "
-                "(dB_0/B_0 %) across tiers L1-L7, preserving PENDING/Q slots and flagging ORACLE tier regressions."
+                "(dB_0/B_0 %) across tiers L1-L7, preserving PENDING/Q slots and flagging composite-tier regressions."
             ),
             "level_str": "L1-L7 hierarchy (wB97X-V, GPU VPT2, Specialist Physics, revDSD, DLPNO-CCSD(T1))",
             "uncertainty_str": "Product Class A/B/C hold-out RMSD",

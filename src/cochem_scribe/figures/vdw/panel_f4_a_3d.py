@@ -29,7 +29,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter
 
-from .._common import load_pubstyle
+from .._common import BundleState, load_pubstyle, normalize_bundle_state
 
 COLOR_PRIMARY = "#0072B2"       # Okabe-Ito Blue: 1 deg n_S(3p) -> sigma*(O-H)
 COLOR_SECONDARY = "#E69F00"     # Okabe-Ito Orange: 2 deg n_O=C -> sigma*(S-H)
@@ -117,7 +117,7 @@ def prepare_clean_f4_3d_image(f4_png: Path) -> np.ndarray:
     crop[100:255, 348:388] = _inpaint_mask_scipy(sub_top, arr_top, radius=2)
 
     sub_bot = crop[405:525, 380:428]
-    r_b, g_b, b_b = sub_bot[..., 0].astype(int), sub_bot[..., 1].astype(int), sub_bot[..., 2].astype(int)
+    r_b, b_b = sub_bot[..., 0].astype(int), sub_bot[..., 2].astype(int)
     arr_bot = (b_b > 100) & (r_b < 115) & ((b_b - r_b) > 40)
     crop[405:525, 380:428] = _inpaint_mask_scipy(sub_bot, arr_bot, radius=2)
 
@@ -137,9 +137,12 @@ def draw(
     *,
     raw_3d_png: Path | None = None,
     nbo7_data: dict[str, Any] | None = None,
+    bundle_state: str | BundleState = BundleState.AWAITING_HUMAN_VERIFICATION,
+    allow_preview_retouch: bool = False,
 ) -> dict[str, Any]:
-    """Render polished Panel F4(a) onto ``ax``."""
-    # Mode 1: Direct unannotated 3D PNG (W4-B authentic path, zero pixel erasing)
+    """Render Panel F4(a) onto ``ax``, recording honest ``image_retouched`` provenance."""
+    state = normalize_bundle_state(bundle_state)
+    # Mode 1: Direct unannotated 3D PNG (authentic path, zero pixel erasing)
     if raw_3d_png is not None and Path(raw_3d_png).is_file():
         img = mpimg.imread(str(raw_3d_png))
         ax.imshow(img, interpolation="nearest")
@@ -169,13 +172,28 @@ def draw(
                 va="bottom",
                 fontsize=6.8,
                 color=COLOR_PRIMARY_DARK,
-                bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=COLOR_PRIMARY, alpha=0.95, lw=0.7),
+                bbox={"boxstyle": "round,pad=0.22", "fc": "white", "ec": COLOR_PRIMARY, "alpha": 0.95, "lw": 0.7},
             )
-        return {"title": title, "mode": "raw_3d_png", "notch_free": True}
+        return {"title": title, "mode": "raw_3d_png", "image_retouched": False, "notch_free": True}
 
-    # Mode 2: Polished staged Multiwfn 3D orbital render (W3-A soft-feathered VdW shell)
+    # Mode 2: Legacy annotated preview retouch (strictly prohibited for PUBLICATION_READY)
     f4_png = (Path(data_dir) / "hcooh-hsh_F4_nbo_overlap.png") if data_dir is not None else None
     if f4_png is not None and f4_png.is_file() and datasource and datasource.get("isomers"):
+        if state == BundleState.PUBLICATION_READY.value:
+            raise ValueError(
+                "F4(a) PUBLICATION_READY requires an authentic unmodified raw_3d_png; "
+                "pixel retouching of legacy preview images is forbidden."
+            )
+        if allow_preview_retouch and state != BundleState.AWAITING_HUMAN_VERIFICATION.value:
+            raise ValueError(
+                f"F4(a) allow_preview_retouch=True is permitted only for "
+                f"AWAITING_HUMAN_VERIFICATION, not {state!r}."
+            )
+        if not allow_preview_retouch:
+            raise ValueError(
+                "F4(a) legacy preview retouch requires explicit allow_preview_retouch=True "
+                "(AWAITING_HUMAN_VERIFICATION only) or an authentic unmodified raw_3d_png."
+            )
         img = prepare_clean_f4_3d_image(f4_png)
         h_im, w_im = img.shape[:2]
 
@@ -248,7 +266,13 @@ def draw(
         )
 
         ax.set_title(PANEL_TITLE_F4A, fontsize=8.4, fontweight="bold", pad=6)
-        return {"title": PANEL_TITLE_F4A, "mode": "polished_multiwfn_3d", "notch_free": True, "image_shape": img.shape}
+        return {
+            "title": PANEL_TITLE_F4A,
+            "mode": "polished_multiwfn_3d",
+            "image_retouched": True,
+            "notch_free": True,
+            "image_shape": img.shape,
+        }
 
     # Mode 3: Honest PENDING placeholder when no 3D render is staged yet
     ax.set_facecolor("#F8F9FA")
@@ -284,7 +308,7 @@ def draw(
         bbox=dict(boxstyle="round,pad=0.20", fc="#FFF8E7", ec="#D59B00", alpha=0.95, lw=0.7),
     )
     ax.set_title(PANEL_TITLE_F4A_NATIVE, fontsize=8.4, fontweight="bold", pad=6)
-    return {"title": PANEL_TITLE_F4A_NATIVE, "mode": "pending", "notch_free": True}
+    return {"title": PANEL_TITLE_F4A_NATIVE, "mode": "pending", "image_retouched": False, "notch_free": True}
 
 
 def render_panel_f4_a(
@@ -294,9 +318,19 @@ def render_panel_f4_a(
     nbo7_data: dict[str, Any] | None = None,
     datasource: dict[str, Any] | None = None,
     data_dir: Path | None = None,
+    bundle_state: str | BundleState = BundleState.AWAITING_HUMAN_VERIFICATION,
+    allow_preview_retouch: bool = False,
 ) -> dict[str, Any]:
     """Alias matching W4-B signature."""
-    return draw(ax, datasource=datasource, data_dir=data_dir, raw_3d_png=raw_3d_png, nbo7_data=nbo7_data)
+    return draw(
+        ax,
+        datasource=datasource,
+        data_dir=data_dir,
+        raw_3d_png=raw_3d_png,
+        nbo7_data=nbo7_data,
+        bundle_state=bundle_state,
+        allow_preview_retouch=allow_preview_retouch,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

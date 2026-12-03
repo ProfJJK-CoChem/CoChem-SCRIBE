@@ -8,9 +8,10 @@ ZERO synthetic mixtures (no M @ true_fracs, no np.random).
 from __future__ import annotations
 
 from pathlib import Path
+
 import numpy as np
-from scipy.optimize import nnls
 from matplotlib.axes import Axes
+from scipy.optimize import nnls
 
 from .verify_and_extract_keratin_authentic import (
     MIXTURE_FILES,

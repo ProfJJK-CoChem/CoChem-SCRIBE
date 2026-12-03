@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -17,7 +18,7 @@ from matplotlib.patches import Patch, Rectangle
 from .pubstyle_l1_l7 import LEVEL_ORDER, LEVEL_SHORT_LABELS, PALETTE, apply_pubstyle, style_axes
 
 
-def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render Panel (c) Band-Resolved Hold-Out RMSD with L4-L7 Q & Reserved slots."""
     style_axes(ax, grid_axis="y")
 
@@ -136,7 +137,7 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
     ax.legend(handles=handles, loc="upper right", fontsize=6.9, frameon=True, ncol=2)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 3 Panel (c)")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

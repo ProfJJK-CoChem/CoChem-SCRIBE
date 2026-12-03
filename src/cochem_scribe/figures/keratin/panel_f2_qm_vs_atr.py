@@ -10,7 +10,7 @@ Uncomputed full-assembly ONIOM Hessians (hap792, hair26616) are marked PENDING.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Dict
+
 import numpy as np
 from matplotlib.axes import Axes
 
@@ -75,11 +75,11 @@ def plot_panel_a_measured_experimental(ax: Axes, data_dir: Path) -> None:
     ax.set_title("(a) Real Measured ATR-FTIR (Zero Synthetic Mixes)", fontsize=9.8, fontweight="bold", loc="left", pad=6)
 
 
-def plot_panel_b_qm_fresnel_atr(ax: Axes, data_dir: Path) -> List[Dict[str, object]]:
+def plot_panel_b_qm_fresnel_atr(ax: Axes, data_dir: Path) -> list[dict[str, object]]:
     """Panel (b): Real QM harmonic lines forward-modeled via atr.py Snell-Fresnel diamond ATR."""
     wn_grid = np.linspace(900.0, 1800.0, 1801)
     colors = ["#08519c", "#e7298a", "#7570b3", "#d95f02", "#1b9e77"]
-    qm_results: List[Dict[str, object]] = []
+    qm_results: list[dict[str, object]] = []
     step = 1.40
 
     for idx, (spec, col) in enumerate(zip(QM_SPECIES, colors)):
@@ -110,7 +110,7 @@ def plot_panel_b_qm_fresnel_atr(ax: Axes, data_dir: Path) -> List[Dict[str, obje
     return qm_results
 
 
-def plot_panel_c_dispersion_and_pending(ax: Axes, qm_results: List[Dict[str, object]]) -> None:
+def plot_panel_c_dispersion_and_pending(ax: Axes, qm_results: list[dict[str, object]]) -> None:
     """Panel (c): Snell-Fresnel dispersion shifts of computed QM species + honest PENDING slots."""
     labels = [
         "sp1: alpha-Amide",

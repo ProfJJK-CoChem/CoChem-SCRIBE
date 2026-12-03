@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +30,7 @@ def _import_pubstyle(data_dir: Path | None = None):
 def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, Any]:
     """Draw Panel F6(a) onto the provided Axes using verified datasource JSON."""
     y_cbs = np.asarray(datasource["reference_series"]["dE_e_DLPNO_CBS_kcal"], dtype=float)
-    method_dE = datasource["method_dE_kcal"]
+    method_de = datasource["method_dE_kcal"]
     stats_cbs = datasource["stats_vs_dlpno_cbs"]
     complex_math = datasource.get("complex_math", "HCOOH\u2013H$_2$S")
 
@@ -42,7 +41,7 @@ def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, A
     plotted_stats: dict[str, dict[str, float]] = {}
 
     for m_name, col_key, mk in MODELS_PANEL_A:
-        yv = np.asarray(method_dE[m_name], dtype=float)
+        yv = np.asarray(method_de[m_name], dtype=float)
         st = stats_cbs[m_name]
         col = ps.OKABE_ITO[col_key]
         max_y_seen = max(max_y_seen, float(np.max(yv)))

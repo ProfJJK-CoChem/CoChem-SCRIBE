@@ -12,8 +12,9 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import math
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 from .._common import (
     FileVerificationResult,
@@ -23,12 +24,11 @@ from .._common import (
     sha256_file,
 )
 
-
 EXPECTED_SCHEMA = "cochem-ftmw-l1-l7-pure-abinitio-benchmark/v2"
 LEVELS = ("L1", "L2", "L3", "L4", "L5", "L6", "L7")
 
 # Relative wall-time / computational cost index per theory tier (dimensionless, L1 = 1.0)
-TIER_RELATIVE_COST: Dict[str, float] = {
+TIER_RELATIVE_COST: dict[str, float] = {
     "L1": 1.0,
     "L2": 4.0,
     "L3": 6.0,
@@ -76,10 +76,10 @@ def discover_benchmark_json(data_dir: Path) -> Path:
     raise FileNotFoundError(f"Could not locate spcat_holdout_benchmark_l1_l7.json in {data_dir}")
 
 
-def evaluate_oracle_gates(raw: Dict[str, Any]) -> Dict[str, Any]:
+def evaluate_oracle_gates(raw: dict[str, Any]) -> dict[str, Any]:
     """Run CoChem-ORACLE v1.0 deterministic zero-LLM audit gates on L1-L7 data."""
-    tier_regression_flags: List[Dict[str, Any]] = []
-    hfs_masking_flags: List[Dict[str, Any]] = []
+    tier_regression_flags: list[dict[str, Any]] = []
+    hfs_masking_flags: list[dict[str, Any]] = []
 
     for cid in COMPLEX_DISPLAY_ORDER:
         comp = raw["complexes"].get(cid, {})
@@ -87,7 +87,7 @@ def evaluate_oracle_gates(raw: Dict[str, Any]) -> Dict[str, Any]:
         l2 = levels.get("L2", {})
         l2_ct = l2.get("constants", {})
         l2_ov = l2.get("overall", {})
-        l2_dB = l2_ct.get("dB_pct")
+        l2_db = l2_ct.get("dB_pct")
         l2_rmsd = l2_ov.get("rmsd_MHz")
 
         # GATE-TIER-REGRESSION: higher composite tier (L4/L5/L6/L7) degrades |dB/B| > 2x vs L2,
@@ -98,19 +98,19 @@ def evaluate_oracle_gates(raw: Dict[str, Any]) -> Dict[str, Any]:
                 continue
             ct = lv.get("constants", {})
             ov = lv.get("overall", {})
-            dB = ct.get("dB_pct")
-            dC = ct.get("dC_pct")
+            db_val = ct.get("dB_pct")
+            dc_val = ct.get("dC_pct")
             rmsd = ov.get("rmsd_MHz")
-            if dB is None and rmsd is None:
+            if db_val is None and rmsd is None:
                 continue
 
-            reasons: List[str] = []
-            if l2_dB is not None and dB is not None and abs(dB) > 2.0 * max(abs(l2_dB), 0.01):
-                reasons.append(f"|dB%|={abs(dB):.2f}% > 2x L2 ({abs(l2_dB):.2f}%)")
-            if dB is not None and dB < -0.5:
-                reasons.append(f"signed dB%={dB:.2f}% < -0.5%")
-            if dC is not None and dC < -0.5:
-                reasons.append(f"signed dC%={dC:.2f}% < -0.5%")
+            reasons: list[str] = []
+            if l2_db is not None and db_val is not None and abs(db_val) > 2.0 * max(abs(l2_db), 0.01):
+                reasons.append(f"|dB%|={abs(db_val):.2f}% > 2x L2 ({abs(l2_db):.2f}%)")
+            if db_val is not None and db_val < -0.5:
+                reasons.append(f"signed dB%={db_val:.2f}% < -0.5%")
+            if dc_val is not None and dc_val < -0.5:
+                reasons.append(f"signed dC%={dc_val:.2f}% < -0.5%")
             if l2_rmsd is not None and rmsd is not None and rmsd > 2.0 * l2_rmsd:
                 reasons.append(f"RMSD={rmsd:.1f} MHz > 2x L2 ({l2_rmsd:.1f} MHz)")
 
@@ -121,10 +121,10 @@ def evaluate_oracle_gates(raw: Dict[str, Any]) -> Dict[str, Any]:
                         "status": "AUDIT_FAIL",
                         "complex_id": cid,
                         "tier": tier,
-                        "dB_pct": dB,
-                        "dC_pct": dC,
+                        "dB_pct": db_val,
+                        "dC_pct": dc_val,
                         "rmsd_MHz": rmsd,
-                        "l2_dB_pct": l2_dB,
+                        "l2_dB_pct": l2_db,
                         "l2_rmsd_MHz": l2_rmsd,
                         "root_cause": comp.get("provenance", {}).get("l4_vpt2_source", "mismatched VPT2 composite"),
                         "reasons": reasons,
@@ -160,7 +160,7 @@ def evaluate_oracle_gates(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def compute_non_dominated_pareto(points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def compute_non_dominated_pareto(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Compute true 2D non-dominated Pareto front (minimize cost, minimize rmsd_MHz).
 
     Audit-flagged (GATE-TIER-REGRESSION) or pending points are excluded from
@@ -184,7 +184,7 @@ def compute_non_dominated_pareto(points: List[Dict[str, Any]]) -> List[Dict[str,
         if not dominated:
             pareto_tiers.add(p["tier"])
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for p in points:
         rec = dict(p)
         if p.get("rmsd_MHz") is None:
@@ -203,7 +203,7 @@ def extract_l1_l7_datasource(
     data_dir: Path,
     out_dir: Path,
     campaign_slug: str = "l1_l7_pure_abinitio",
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Verify real spcat_holdout_benchmark_l1_l7.json and write canonical datasource + report."""
     out_dir.mkdir(parents=True, exist_ok=True)
     bench_path = discover_benchmark_json(data_dir)
@@ -212,7 +212,7 @@ def extract_l1_l7_datasource(
     raw = json.loads(bench_path.read_text(encoding="utf-8"))
     digest = sha256_file(bench_path)
 
-    gates: List[GateResult] = []
+    gates: list[GateResult] = []
     schema_ok = raw.get("schema") == EXPECTED_SCHEMA
     gates.append(
         GateResult(
@@ -240,7 +240,7 @@ def extract_l1_l7_datasource(
     cbu_l2 = cbu["levels"]["L2"]["overall"]["rmsd_MHz"]
     cbu_l3 = cbu["levels"]["L3"]["overall"]["rmsd_MHz"]
     cbu_ok = (
-        all(isinstance(x, (int, float)) and math.isfinite(x) for x in (cbu_l1, cbu_l2, cbu_l3))
+        all(isinstance(x, int | float) and math.isfinite(x) for x in (cbu_l1, cbu_l2, cbu_l3))
         and cbu_l2 > cbu_l1
         and cbu_l3 < cbu_l1
         and cbu.get("n_exp_lines") == 84
@@ -291,10 +291,10 @@ def extract_l1_l7_datasource(
         raise RuntimeError(f"L1-L7 verification failed: {ver_report['summary']}")
 
     # Build canonical complex summaries
-    complex_records: List[Dict[str, Any]] = []
+    complex_records: list[dict[str, Any]] = []
     for cid in COMPLEX_DISPLAY_ORDER:
         c = raw["complexes"][cid]
-        lv_summary: Dict[str, Any] = {}
+        lv_summary: dict[str, Any] = {}
         for lv in LEVELS:
             lv_data = c["levels"].get(lv, {})
             ov = lv_data.get("overall", {})
@@ -345,7 +345,7 @@ def extract_l1_l7_datasource(
 
     # Pareto Dataset A: Common completed L1-L5 subset (fm_co2_iso1 + fm_co2_iso2, 730 lines)
     common_ids = ("fm_co2_iso1", "fm_co2_iso2")
-    pareto_common_raw: List[Dict[str, Any]] = []
+    pareto_common_raw: list[dict[str, Any]] = []
     for lv in LEVELS:
         vals = [
             raw["complexes"][cid]["levels"][lv]["overall"].get("rmsd_MHz")
@@ -371,7 +371,7 @@ def extract_l1_l7_datasource(
 
     # Pareto Dataset B: Full 5-complex hold-out suite (871 lines; L1-L3 complete)
     full5_ids = ("fm_co2_iso1", "fm_co2_iso2", "hcooh_dme", "dcooh_dme", "hcooh_cbu")
-    pareto_full5_raw: List[Dict[str, Any]] = []
+    pareto_full5_raw: list[dict[str, Any]] = []
     for lv in LEVELS:
         vals = [
             raw["complexes"][cid]["levels"][lv]["overall"].get("rmsd_MHz")
@@ -397,7 +397,7 @@ def extract_l1_l7_datasource(
 
     # Challenge 2 (HCOOH-C4H6O) band-resolved summary
     cbu_rec = next(r for r in complex_records if r["complex_id"] == "hcooh_cbu")
-    cbu_bands: Dict[str, Dict[str, Any]] = {}
+    cbu_bands: dict[str, dict[str, Any]] = {}
     for lv in LEVELS:
         lv_r = cbu_rec["levels"][lv]
         subs = lv_r.get("by_sub_type", {})
@@ -449,7 +449,7 @@ def extract_l1_l7_datasource(
     return datasource, ver_report
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify & extract canonical L1-L7 datasource")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

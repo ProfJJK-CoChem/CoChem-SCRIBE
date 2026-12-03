@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -19,13 +20,13 @@ from matplotlib.patches import Patch, Rectangle
 from .pubstyle_l1_l7 import LEVEL_ORDER, LEVEL_SHORT_LABELS, PALETTE, apply_pubstyle, style_axes
 
 
-def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render Panel (a) Master L1-L7 Hold-Out RMSD onto an existing Axes."""
     style_axes(ax, grid_axis="y")
 
     complexes = datasource["complexes"]
     reserved = datasource["reserved_slots"]
-    all_slots: List[Dict[str, Any]] = []
+    all_slots: list[dict[str, Any]] = []
     for c in complexes:
         all_slots.append({"kind": "complex", "data": c, "label": c["short_name"]})
     for r in reserved:
@@ -202,7 +203,13 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
         Patch(facecolor=PALETTE[lv], edgecolor="#212529", lw=0.7, label=LEVEL_SHORT_LABELS[lv])
         for lv in LEVEL_ORDER
     ] + [
-        Patch(facecolor="#FFFFFF", edgecolor=PALETTE["flagged"], hatch="///", lw=1.2, label="! GATE-TIER-REGRESSION"),
+        Patch(
+            facecolor="#FFFFFF",
+            edgecolor=PALETTE["flagged"],
+            hatch="///",
+            lw=1.2,
+            label="! Composite-tier regression (L4/L5)",
+        ),
         Patch(facecolor=PALETTE["pending_bg"], edgecolor=PALETTE["pending_edge"], linestyle=":", lw=0.8, label="Q = Queued / PENDING"),
     ]
     ax.legend(
@@ -217,7 +224,7 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
     )
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 1 Panel (a)")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

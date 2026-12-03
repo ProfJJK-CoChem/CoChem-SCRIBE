@@ -49,7 +49,12 @@ def _write_hcooh_hsh_data_dir(data_dir: Path) -> Path:
     return data_dir
 
 
-def test_citations_delegate_to_cochem_base_and_clean_fallback(tmp_path: Path) -> None:
+INTERNAL_SPEC_CODE_RE = re.compile(
+    r"\b(OWN-\d+|R[1-9]|R1[0-6]|CONTRA-01|W2-AUDIT|GATE-[A-Z-]+)\b|CoChem-ORACLE AUDIT FAIL"
+)
+
+
+def test_citations_delegate_strictly_to_cochem_base_api(tmp_path: Path) -> None:
     methods = [
         "ORCA 6",
         "revDSD-PBEP86-D4",
@@ -63,27 +68,36 @@ def test_citations_delegate_to_cochem_base_and_clean_fallback(tmp_path: Path) ->
         "wB97X-V",
     ]
 
-    # 1. Delegation path (cochem_base is on sys.path via conftest.py in CoChem ecosystem)
-    delegated = generate_citations_bundle(methods, tmp_path / "delegated", force_fallback=False)
+    # Single-source-of-truth delegation directly to CoChem-BASE scribe_citation_api
+    delegated = generate_citations_bundle(methods, tmp_path / "delegated")
     bib_delegated = Path(delegated["bib_path"]).read_text(encoding="utf-8")
-    assert delegated["entry_count"] >= 8
-    assert delegated["backend"] in {
-        "cochem_base.provenance.citations",
-        "cochem_scribe.manuscript.builtin_fallback",
-    }
+    assert delegated["backend"] == "cochem_base.formatters.scribe_citation_api"
+    assert delegated["entry_count"] >= 9
     assert "MPQC" not in bib_delegated
     assert "@" in bib_delegated and "doi =" in bib_delegated.lower()
+    assert "10.1021/acs.jpca.9b03157" in bib_delegated  # revDSD-PBEP86-D4
+    assert "10.1002/jcc.26812" in bib_delegated         # IGMH
+    assert "10.1002/jcc.25873" in bib_delegated         # NBO 7 (CoChem-BASE DOI-verified)
+    assert Path(delegated["summary_md_path"]).is_file()
 
-    # 2. Explicit built-in fallback path (proves clean standalone operation without cochem_base)
-    fallback = generate_citations_bundle(methods, tmp_path / "fallback", force_fallback=True)
-    bib_fallback = Path(fallback["bib_path"]).read_text(encoding="utf-8")
-    assert fallback["backend"] == "cochem_scribe.manuscript.builtin_fallback"
-    assert fallback["entry_count"] >= 9
-    assert "MPQC" not in bib_fallback
-    assert "10.1021/acs.jpca.9b03157" in bib_fallback  # revDSD-PBEP86-D4
-    assert "10.1002/jcc.26812" in bib_fallback         # IGMH
-    assert "10.1002/jcc.25855" in bib_fallback         # NBO 7
-    assert Path(fallback["summary_md_path"]).is_file()
+    # Stale root bibliography/cache artifacts are archived out of repo root
+    repo_root = Path(__file__).resolve().parents[1]
+    for stale in ("manuscript.bib", "references.bib", "crossref_cache.json"):
+        assert not (repo_root / stale).exists(), f"Stale root file still present: {stale}"
+        assert (repo_root / "legacy_archive" / stale).is_file()
+
+    # Legacy --force-fallback-citations CLI flag is removed
+    with pytest.raises(SystemExit):
+        scribe_cli_main(
+            [
+                "build-manuscript-starters",
+                "--out-dir",
+                str(tmp_path / "bad_cli"),
+                "--campaign-slug",
+                "hcooh-hsh",
+                "--force-fallback-citations",
+            ]
+        )
 
 
 def test_manuscript_starters_data_grounded_and_zero_orphaned_citations(
@@ -141,9 +155,11 @@ def test_manuscript_starters_data_grounded_and_zero_orphaned_citations(
     res_md = (out_dir / "results_starter.md").read_text(encoding="utf-8")
     bib_text = (out_dir / "cochem_citations.bib").read_text(encoding="utf-8")
 
-    # Zero legacy hardcoded MPQC 4.0.0
-    for blob in (methods_tex, exp_tex, res_tex, bib_text):
+    # Zero legacy hardcoded MPQC 4.0.0 and zero leaked internal spec codes
+    methods_md = (out_dir / "methods_starter.md").read_text(encoding="utf-8")
+    for blob in (methods_tex, methods_md, exp_tex, exp_md, res_tex, res_md, bib_text):
         assert "MPQC" not in blob
+        assert INTERNAL_SPEC_CODE_RE.search(blob) is None, f"Leaked internal spec code in manuscript starter: {INTERNAL_SPEC_CODE_RE.search(blob)}"
 
     # Explicit required placeholders
     assert EXPERIMENTAL_PLACEHOLDER in exp_tex
@@ -186,10 +202,9 @@ def test_manuscript_starters_data_grounded_and_zero_orphaned_citations(
             str(ds_dir / "tables_datasource.json"),
             "--ledger",
             str(ledger_path),
-            "--force-fallback-citations",
         ]
     )
     assert rc == 0
     cli_receipt = json.loads(capsys.readouterr().out)
-    assert cli_receipt["citations"]["backend"] == "cochem_scribe.manuscript.builtin_fallback"
+    assert cli_receipt["citations"]["backend"] == "cochem_base.formatters.scribe_citation_api"
     assert Path(cli_receipt["files"]["citations_bib"]).is_file()

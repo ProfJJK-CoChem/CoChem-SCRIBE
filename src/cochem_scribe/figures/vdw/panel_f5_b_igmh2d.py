@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap, Normalize
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap, Normalize
 
 COLOR_HBOND = "#0072B2"
 COLOR_VDW = "#009E73"

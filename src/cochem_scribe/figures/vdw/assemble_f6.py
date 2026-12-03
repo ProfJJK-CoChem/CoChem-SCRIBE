@@ -9,18 +9,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
 
-
 from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
-from . import panel_f6_a_parity
-from . import panel_f6_b_be_symlog
-from . import panel_f6_c_bland_altman
-from . import panel_f6_d_rank
+from . import panel_f6_a_parity, panel_f6_b_be_symlog, panel_f6_c_bland_altman, panel_f6_d_rank
 from .verify_and_extract_f6_f7 import DATASOURCE_FILENAME, extract_f6_f7_datasource
 
 OUT_BASENAME = "hcooh-hsh_F6_modular"

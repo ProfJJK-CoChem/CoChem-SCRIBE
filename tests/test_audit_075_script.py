@@ -1,15 +1,17 @@
 import logging
-logging.basicConfig(level=logging.INFO)
-
-import sys
 import os
-
-sys.path.append(os.path.abspath('CoChem-SCRIBE'))
-
-from cochem_scribe.formatting.image_linking import BrokenImageReferenceError, preflight_latex_ast
-from pathlib import Path
+import sys
 import tempfile
-import shutil
+from pathlib import Path
+
+logging.basicConfig(level=logging.INFO)
+sys.path.append(os.path.abspath("CoChem-SCRIBE"))
+
+from cochem_scribe.formatting.image_linking import (  # noqa: E402
+    BrokenImageReferenceError,
+    preflight_latex_ast,
+)
+
 
 def run_notebook_simulation():
     logging.info('Starting Jupyter Notebook Execution Simulation...')

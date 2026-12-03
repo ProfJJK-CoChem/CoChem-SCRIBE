@@ -18,19 +18,12 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from enum import Enum
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
-
-class BundleState(str, Enum):
-    """Explicit verification lifecycle state for SCRIBE publication bundles."""
-
-    AWAITING_HUMAN_VERIFICATION = "AWAITING_HUMAN_VERIFICATION"
-    VERIFIED_FOR_PI_SIGNOFF = "VERIFIED_FOR_PI_SIGNOFF"
-    PUBLICATION_READY = "PUBLICATION_READY"
-
+from ..schema.package import BundleState
 
 VALID_BUNDLE_STATES: frozenset[str] = frozenset(s.value for s in BundleState)
 

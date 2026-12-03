@@ -13,16 +13,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
 
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
-from . import panel_f3c_a_2d_angles
-from . import panel_f3c_b_3d_angles
-from . import panel_f3c_c_valley_ts
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
+from . import panel_f3c_a_2d_angles, panel_f3c_b_3d_angles, panel_f3c_c_valley_ts
 
 FIGSIZE_IN = (7.0, 6.45)
 GRIDSPEC_KW: dict[str, Any] = {

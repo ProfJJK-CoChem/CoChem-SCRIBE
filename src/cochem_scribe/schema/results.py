@@ -63,15 +63,15 @@ class EnergyResultRow(BaseModel):
     level: str = Field(..., min_length=1)
     E_e_Eh: float | None = None
     ZPE_Eh: float | None = None
-    dE_e_kcal: float | None = None
-    dE_0_kcal: float | None = None
+    dE_e_kcal: float | None = None  # noqa: N815
+    dE_0_kcal: float | None = None  # noqa: N815
     D_e_raw_kcal: float | None = None
     D_e_CP_kcal: float | None = None
     D_e_halfCP_kcal: float | None = None
     A_e_MHz: float | None = None
     B_e_MHz: float | None = None
     C_e_MHz: float | None = None
-    max_gradient_Eh_bohr: float | None = None
+    max_gradient_Eh_bohr: float | None = None  # noqa: N815
     softest_freq_cm1: float | None = None
     n_imag: int | None = None
     uncertainty_label: str = ""

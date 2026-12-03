@@ -58,7 +58,7 @@ def sha256_file(path: Path) -> str:
 def _opt_float(val: Any) -> float | None:
     if val is None:
         return None
-    if isinstance(val, (float, np.floating)) and math.isnan(float(val)):
+    if isinstance(val, float | np.floating) and math.isnan(float(val)):
         return None
     s = str(val).strip()
     if not s or s.lower() in ("nan", "none", "pending"):
@@ -69,7 +69,7 @@ def _opt_float(val: Any) -> float | None:
 def _opt_str(val: Any) -> str | None:
     if val is None:
         return None
-    if isinstance(val, (float, np.floating)) and math.isnan(float(val)):
+    if isinstance(val, float | np.floating) and math.isnan(float(val)):
         return None
     s = str(val).strip()
     return s if s and s.lower() not in ("nan", "none") else None
@@ -83,11 +83,11 @@ def short_isomer_id(label: str) -> str:
     return tok
 
 
-def boltzmann_weights(dE_kcal: dict[str, float], temperature_K: float) -> dict[str, float]:
-    """Compute normalized Boltzmann weights at temperature_K from relative energies (kcal/mol)."""
-    kT = R_KCAL_MOL_K * temperature_K
-    e_min = min(dE_kcal.values())
-    raw = {k: math.exp(-(v - e_min) / kT) for k, v in dE_kcal.items()}
+def boltzmann_weights(de_kcal: dict[str, float], temperature_k: float) -> dict[str, float]:
+    """Compute normalized Boltzmann weights at temperature_k from relative energies (kcal/mol)."""
+    kt = R_KCAL_MOL_K * temperature_k
+    e_min = min(de_kcal.values())
+    raw = {k: math.exp(-(v - e_min) / kt) for k, v in de_kcal.items()}
     z = sum(raw.values())
     return {k: v / z for k, v in raw.items()}
 
@@ -287,17 +287,17 @@ def extract_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
         isomers.append(rec)
 
     # Boltzmann populations at 298.15 K (pre-expansion) and 2.0 K (jet thermodynamic limit)
-    dE0_all = {r["short_id"]: r["energetics"]["dE_0_DLPNO_kcal"] for r in isomers}
-    w_298 = boltzmann_weights(dE0_all, 298.15)
-    w_2 = boltzmann_weights(dE0_all, 2.0)
+    de0_all = {r["short_id"]: r["energetics"]["dE_0_DLPNO_kcal"] for r in isomers}
+    w_298 = boltzmann_weights(de0_all, 298.15)
+    w_2 = boltzmann_weights(de0_all, 2.0)
 
     # Manifold-separated 2 K relaxation (trans vs cis separated by high HCOOH torsional barrier)
     trans_ids = [r["short_id"] for r in isomers if r["hcooh_form"] == "trans"]
     cis_ids = [r["short_id"] for r in isomers if r["hcooh_form"] == "cis"]
     w_298_trans_sum = sum(w_298[k] for k in trans_ids)
     w_298_cis_sum = sum(w_298[k] for k in cis_ids)
-    w_2_trans_cond = boltzmann_weights({k: dE0_all[k] for k in trans_ids}, 2.0)
-    w_2_cis_cond = boltzmann_weights({k: dE0_all[k] for k in cis_ids}, 2.0)
+    w_2_trans_cond = boltzmann_weights({k: de0_all[k] for k in trans_ids}, 2.0)
+    w_2_cis_cond = boltzmann_weights({k: de0_all[k] for k in cis_ids}, 2.0)
 
     for rec in isomers:
         sid = rec["short_id"]

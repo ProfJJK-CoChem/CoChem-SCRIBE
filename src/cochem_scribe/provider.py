@@ -242,7 +242,6 @@ def dispatch_v1_operation(operation: str, payload: dict[str, Any]) -> dict[str, 
             ledger_path=payload.get("ledger_path"),
             extra_tables=tuple(payload.get("extra_tables", ())),
             extra_figures=tuple(payload.get("extra_figures", ())),
-            force_citation_fallback=bool(payload.get("force_citation_fallback", False)),
         )
 
     raise ValueError(f"Unsupported CoChem-SCRIBE v1 operation {operation!r}; valid: {V1_OPERATIONS}")

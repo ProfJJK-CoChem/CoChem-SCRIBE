@@ -39,9 +39,10 @@ import math
 import os
 import re
 import sys
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any
 
 import matplotlib
 import numpy as np
@@ -101,12 +102,11 @@ if _should_force_agg(_explicit_backend(), sys.platform, os.environ, _console_att
     matplotlib.use("Agg")
     BACKEND_FORCED_TO_AGG = True
 
-import matplotlib.pyplot as plt                 # noqa: E402  (after the backend decision)
-import pandas as pd                             # noqa: E402
-from matplotlib import patheffects              # noqa: E402
-from matplotlib.colors import Normalize         # noqa: E402
-from matplotlib.lines import Line2D             # noqa: E402
-
+import matplotlib.pyplot as plt  # noqa: E402  (after the backend decision)
+import pandas as pd  # noqa: E402
+from matplotlib import patheffects  # noqa: E402
+from matplotlib.colors import Normalize  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
 
 # ==============================================================================
 # 1. CONSTANTS: sizes, palette, levels, uncertainty labels
@@ -295,6 +295,26 @@ JOURNAL_PROFILES: dict[str, JournalProfile] = {
         double_column_in=7.0,
         dpi=300,
     ),
+    "JCTC": JournalProfile(
+        name="JCTC",
+        publisher="American Chemical Society (J. Chem. Theory Comput.)",
+        single_column_in=3.33,
+        double_column_in=7.0,
+        dpi=300,
+    ),
+    "Nature": JournalProfile(
+        name="Nature",
+        publisher="Nature Portfolio (Nature / Nature Chemistry / Nature Communications)",
+        single_column_in=3.50,
+        double_column_in=7.20,
+        dpi=300,
+        font_size=8.0,
+        axes_labelsize=8.5,
+        axes_titlesize=9.0,
+        figure_titlesize=9.5,
+        tick_labelsize=7.5,
+        legend_fontsize=7.5,
+    ),
     "JMS": JournalProfile(
         name="JMS",
         publisher="Journal of Molecular Spectroscopy",
@@ -341,6 +361,11 @@ _PROFILE_ALIASES: dict[str, str] = {
     "rsc_pccp": "RSC_PCCP",
     "pccp": "RSC_PCCP",
     "jacs": "JACS",
+    "jctc": "JCTC",
+    "acs_jctc": "JCTC",
+    "nature": "Nature",
+    "nature_chemistry": "Nature",
+    "nat_chem": "Nature",
     "jms": "JMS",
     "poster": "Poster_48x36",
     "poster_48x36": "Poster_48x36",
@@ -652,8 +677,8 @@ def _require(df, cols: Iterable[str | None], what: str) -> None:
 
 
 def ladder(df: pd.DataFrame, levels: Sequence[str] | None = None, *, layout: str = "levels",
-           isomer_col: str = "isomer", level_col: str = "level", dE_col: str = "dE_e_kcal",
-           dE0_col: str = "dE_0_kcal", motif_col: str = "motif", project_col: str = "project",
+           isomer_col: str = "isomer", level_col: str = "level", dE_col: str = "dE_e_kcal",  # noqa: N803
+           dE0_col: str = "dE_0_kcal", motif_col: str = "motif", project_col: str = "project",  # noqa: N803
            project: str | None = None, isomers: Sequence[str] | None = None,
            motif_map: Mapping[str, str] | None = None, show_zpe: bool = False,
            grey_first: bool = False, search_label: str = "search level",
@@ -714,18 +739,18 @@ def ladder(df: pd.DataFrame, levels: Sequence[str] | None = None, *, layout: str
     def pivot(col: str) -> pd.DataFrame:
         return data.pivot(index=isomer_col, columns=level_col, values=col).reindex(columns=levels)
 
-    E = pivot(dE_col)
-    E0 = pivot(dE0_col) if show_zpe else None
+    e_df = pivot(dE_col)
+    e0_df = pivot(dE0_col) if show_zpe else None
     if isomers is None:
-        isomers = sorted(E.index.tolist(), key=_natural_key)
-    isomers = [i for i in isomers if i in E.index]
-    E = E.reindex(isomers)
-    if E0 is not None:
-        E0 = E0.reindex(isomers)
-    arr = E.to_numpy(float)
+        isomers = sorted(e_df.index.tolist(), key=_natural_key)
+    isomers = [i for i in isomers if i in e_df.index]
+    e_df = e_df.reindex(isomers)
+    if e0_df is not None:
+        e0_df = e0_df.reindex(isomers)
+    arr = e_df.to_numpy(float)
     vals = arr[np.isfinite(arr)]
-    if E0 is not None:
-        arr0 = E0.to_numpy(float)
+    if e0_df is not None:
+        arr0 = e0_df.to_numpy(float)
         vals = np.concatenate([vals, arr0[np.isfinite(arr0)]])
     if vals.size == 0:
         raise ValueError("ladder: no finite dE values for the requested levels")
@@ -766,18 +791,18 @@ def ladder(df: pd.DataFrame, levels: Sequence[str] | None = None, *, layout: str
         for j, lev in enumerate(levels):
             grey = grey_first and j == 0
             for iso in isomers:
-                v = E.at[iso, lev]
+                v = e_df.at[iso, lev]
                 if not np.isfinite(v):
                     continue
                 col = GREY_SEARCH if grey else colors[iso]
                 ax.hlines(v, j - w / 2, j + w / 2, colors=col, linewidth=2.0, zorder=3,
                           capstyle="butt")
-                if E0 is not None and np.isfinite(E0.at[iso, lev]):
-                    ax.plot(j + w / 2 + zpe_dx, E0.at[iso, lev], ls="none", marker="o", ms=3.2,
+                if e0_df is not None and np.isfinite(e0_df.at[iso, lev]):
+                    ax.plot(j + w / 2 + zpe_dx, e0_df.at[iso, lev], ls="none", marker="o", ms=3.2,
                             mfc="white", mec=col, mew=0.8, zorder=4, clip_on=False)
             if connectors and j < n_lev - 1:
                 for iso in isomers:
-                    v, vn = E.at[iso, lev], E.at[iso, levels[j + 1]]
+                    v, vn = e_df.at[iso, lev], e_df.at[iso, levels[j + 1]]
                     if np.isfinite(v) and np.isfinite(vn):
                         ax.plot([j + w / 2, j + 1 - w / 2], [v, vn], lw=0.5, alpha=0.7, zorder=2,
                                 color=GREY_SEARCH if grey else colors[iso], solid_capstyle="butt")
@@ -787,15 +812,15 @@ def ladder(df: pd.DataFrame, levels: Sequence[str] | None = None, *, layout: str
         for side in sides:
             by_col: dict[int, list[tuple[str, float]]] = {}
             for iso in isomers:
-                idx = [j for j, lev in enumerate(levels) if np.isfinite(E.at[iso, lev])]
+                idx = [j for j, lev in enumerate(levels) if np.isfinite(e_df.at[iso, lev])]
                 if not idx:
                     continue
                 j = idx[-1] if side == "right" else idx[0]
-                by_col.setdefault(j, []).append((iso, float(E.at[iso, levels[j]])))
+                by_col.setdefault(j, []).append((iso, float(e_df.at[iso, levels[j]])))
             for j, items in by_col.items():
                 pos = _spread_labels([v for _, v in items], gap)
                 if side == "right":
-                    x_end = j + w / 2 + (2 * zpe_dx if E0 is not None else 0.0)
+                    x_end = j + w / 2 + (2 * zpe_dx if e0_df is not None else 0.0)
                     x_txt, ha, x_lead = x_end + 0.10, "left", x_end + 0.07
                 else:
                     x_end = j - w / 2
@@ -820,8 +845,8 @@ def ladder(df: pd.DataFrame, levels: Sequence[str] | None = None, *, layout: str
         xs = np.arange(len(isomers), dtype=float)
         offsets = (np.arange(n_lev) - (n_lev - 1) / 2.0) * min(0.14, 0.6 / max(n_lev, 1))
         for i, iso in enumerate(isomers):
-            pts = [(xs[i] + offsets[j], E.at[iso, lev]) for j, lev in enumerate(levels)
-                   if np.isfinite(E.at[iso, lev])]
+            pts = [(xs[i] + offsets[j], e_df.at[iso, lev]) for j, lev in enumerate(levels)
+                   if np.isfinite(e_df.at[iso, lev])]
             if len(pts) > 1:
                 px, py = zip(*pts)
                 ax.plot(px, py, color=colors[iso], lw=0.6, alpha=0.85, zorder=2)
@@ -829,13 +854,13 @@ def ladder(df: pd.DataFrame, levels: Sequence[str] | None = None, *, layout: str
             grey = grey_first and j == 0
             mk = LEVEL_MARKERS[j % len(LEVEL_MARKERS)]
             for i, iso in enumerate(isomers):
-                v = E.at[iso, lev]
+                v = e_df.at[iso, lev]
                 if np.isfinite(v):
                     ax.plot(xs[i] + offsets[j], v, ls="none", marker=mk, ms=4.3, zorder=3,
                             mfc=GREY_LIGHT if grey else colors[iso],
                             mec=GREY_SEARCH if grey else "black", mew=0.5)
-                if E0 is not None and np.isfinite(E0.at[iso, lev]):
-                    ax.plot(xs[i] + offsets[j], E0.at[iso, lev], ls="none", marker=mk, ms=4.3,
+                if e0_df is not None and np.isfinite(e0_df.at[iso, lev]):
+                    ax.plot(xs[i] + offsets[j], e0_df.at[iso, lev], ls="none", marker=mk, ms=4.3,
                             mfc="none", mec=GREY_SEARCH if grey else colors[iso], mew=0.8, zorder=4)
         many = len(isomers) > 6
         ax.set_xticks(xs)
@@ -999,7 +1024,7 @@ def _nice_step(span: float) -> float:
     return 10.0 * mag                           # pragma: no cover
 
 
-def shared_scale(*E_arrays, vmax: float | None = None, step: float | None = None,
+def shared_scale(*E_arrays, vmax: float | None = None, step: float | None = None,  # noqa: N803
                  cmap: str = "viridis") -> PESScale:
     """One PESScale covering several maps (NaN-safe): vmin = min(0, data), vmax rounded up."""
     vals = [np.asarray(a, float).ravel() for a in E_arrays]
@@ -1021,7 +1046,7 @@ def _centres_to_edges(c: np.ndarray) -> np.ndarray:
     return np.concatenate([[c[0] - (mid[0] - c[0])], mid, [c[-1] + (c[-1] - mid[-1])]])
 
 
-def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | None = None, *,
+def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | None = None, *,  # noqa: N803
               vmin: float | None = None, vmax: float | None = None,
               scale: PESScale | tuple[float, float] | None = None, cmap: str | None = None,
               contours: bool = True, contour_step: float | None = None,
@@ -1045,24 +1070,24 @@ def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | 
     Returns (fig, ax).
     """
     use()
-    R = np.asarray(R, float).ravel()
-    T = np.asarray(theta, float).ravel()
-    Z = np.array(E, dtype=float)
-    if Z.ndim != 2:
-        raise ValueError(f"polar_pes: E must be 2-D, got shape {Z.shape}")
-    if Z.shape == (R.size, T.size):
+    r_arr = np.asarray(R, float).ravel()
+    t_arr = np.asarray(theta, float).ravel()
+    z_arr = np.array(E, dtype=float)
+    if z_arr.ndim != 2:
+        raise ValueError(f"polar_pes: E must be 2-D, got shape {z_arr.shape}")
+    if z_arr.shape == (r_arr.size, t_arr.size):
         pass
-    elif Z.shape == (T.size, R.size):
-        Z = Z.T
+    elif z_arr.shape == (t_arr.size, r_arr.size):
+        z_arr = z_arr.T
     else:
-        raise ValueError(f"polar_pes: E shape {Z.shape} does not match (len(R), len(theta)) = "
-                         f"({R.size}, {T.size})")
-    if not np.isfinite(Z).any():
+        raise ValueError(f"polar_pes: E shape {z_arr.shape} does not match (len(R), len(theta)) = "
+                         f"({r_arr.size}, {t_arr.size})")
+    if not np.isfinite(z_arr).any():
         raise ValueError("polar_pes: E has no finite values")
     if relative:
-        Z = Z - np.nanmin(Z)
-    ro, to = np.argsort(R), np.argsort(T)
-    R, T, Z = R[ro], T[to], Z[np.ix_(ro, to)]
+        z_arr = z_arr - np.nanmin(z_arr)
+    ro, to = np.argsort(r_arr), np.argsort(t_arr)
+    r_arr, t_arr, z_arr = r_arr[ro], t_arr[to], z_arr[np.ix_(ro, to)]
 
     # colour scale
     s_vmin = s_vmax = s_step = None
@@ -1072,9 +1097,9 @@ def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | 
     elif scale is not None:
         s_vmin, s_vmax = (float(v) for v in scale)
     if vmin is None:
-        vmin = s_vmin if s_vmin is not None else min(0.0, float(np.nanmin(Z)))
+        vmin = s_vmin if s_vmin is not None else min(0.0, float(np.nanmin(z_arr)))
     if vmax is None:
-        vmax = s_vmax if s_vmax is not None else float(np.nanmax(Z))
+        vmax = s_vmax if s_vmax is not None else float(np.nanmax(z_arr))
     vmin, vmax = float(vmin), float(vmax)
     if vmax <= vmin:
         vmax = vmin + 1.0
@@ -1082,15 +1107,15 @@ def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | 
 
     # cell edges; theta cells subdivided so they follow the arcs
     periodic = False
-    if T.size >= 3:
-        step = float(np.median(np.diff(T)))
-        periodic = abs((T[-1] - T[0] + step) - 360.0) < 0.5 * step
-    t_edges = _centres_to_edges(T)
+    if t_arr.size >= 3:
+        step = float(np.median(np.diff(t_arr)))
+        periodic = abs((t_arr[-1] - t_arr[0] + step) - 360.0) < 0.5 * step
+    t_edges = _centres_to_edges(t_arr)
     sub = max(1, int(math.ceil(float(np.max(np.diff(t_edges))) / 3.0)))
     t_fine = np.concatenate([np.linspace(t_edges[i], t_edges[i + 1], sub + 1)[:-1]
                              for i in range(t_edges.size - 1)] + [t_edges[-1:]])
-    Z_fine = np.ma.masked_invalid(np.repeat(Z, sub, axis=1))
-    r_edges = _centres_to_edges(R)
+    z_fine = np.ma.masked_invalid(np.repeat(z_arr, sub, axis=1))
+    r_edges = _centres_to_edges(r_arr)
     r_edges[0] = max(r_edges[0], 0.0)
 
     if ax is None:
@@ -1102,24 +1127,24 @@ def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | 
             raise ValueError("polar_pes: ax must be a polar axes (projection='polar')")
     ax.set_theta_zero_location(theta_zero)
     ax.set_theta_direction(theta_direction)
-    mesh = ax.pcolormesh(np.radians(t_fine), r_edges, Z_fine, cmap=cm, norm=Normalize(vmin, vmax),
+    mesh = ax.pcolormesh(np.radians(t_fine), r_edges, z_fine, cmap=cm, norm=Normalize(vmin, vmax),
                          shading="flat", zorder=1)
     mesh.set_edgecolor("face")
     mesh.set_linewidth(0.1)
 
-    if contours and np.isfinite(Z).sum() >= 4 and R.size >= 2 and T.size >= 2:
+    if contours and np.isfinite(z_arr).sum() >= 4 and r_arr.size >= 2 and t_arr.size >= 2:
         if contour_levels is not None:
             lv = np.asarray(contour_levels, float)
         else:
             st = float(contour_step or s_step or _nice_step(vmax - vmin))
             lv = np.arange(vmin + st, vmax + 1e-9 * max(1.0, abs(vmax)), st)
-        lv = lv[(lv > np.nanmin(Z)) & (lv < np.nanmax(Z))]
+        lv = lv[(lv > np.nanmin(z_arr)) & (lv < np.nanmax(z_arr))]
         if lv.size:
-            Tc, Zc = T, Z
+            t_cont, z_cont = t_arr, z_arr
             if periodic:
-                Tc = np.append(T, T[0] + 360.0)
-                Zc = np.hstack([Z, Z[:, :1]])
-            cs = ax.contour(np.radians(Tc), R, np.ma.masked_invalid(Zc), levels=lv, colors="white",
+                t_cont = np.append(t_arr, t_arr[0] + 360.0)
+                z_cont = np.hstack([z_arr, z_arr[:, :1]])
+            cs = ax.contour(np.radians(t_cont), r_arr, np.ma.masked_invalid(z_cont), levels=lv, colors="white",
                             linewidths=0.4, alpha=0.8, zorder=2)
             if contour_labels:
                 ax.clabel(cs, fmt="%g", fontsize=7)
@@ -1135,7 +1160,7 @@ def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | 
                             path_effects=[patheffects.withStroke(linewidth=1.8, foreground="white")])
     r_lo, r_hi = rlim if rlim is not None else (0.0, float(r_edges[-1]))
     ax.set_ylim(r_lo, r_hi)
-    from matplotlib.ticker import MaxNLocator   # radial ticks only where there are data
+    from matplotlib.ticker import MaxNLocator  # radial ticks only where there are data
     t_lo = max(float(r_lo), float(r_edges[0]))
     rt = MaxNLocator(nbins=3, steps=[1, 2, 5, 10]).tick_values(t_lo, r_hi)
     rt = rt[(rt >= t_lo - 1e-9) & (rt <= r_hi + 1e-9)]
@@ -1150,7 +1175,7 @@ def polar_pes(R: Sequence[float], theta: Sequence[float], E, minima: Sequence | 
     ax.tick_params(axis="both", pad=1.5)
     ax.text(np.radians(rlabel_position), r_hi * 1.16, r_label, ha="center", va="center")
     if cbar:
-        over, under = np.nanmax(Z) > vmax, np.nanmin(Z) < vmin
+        over, under = np.nanmax(z_arr) > vmax, np.nanmin(z_arr) < vmin
         extend = "both" if over and under else "max" if over else "min" if under else "neither"
         cb = fig.colorbar(mesh, ax=ax, pad=0.12, fraction=0.05, shrink=0.85, extend=extend)
         cb.set_label(cbar_label)
@@ -1262,7 +1287,7 @@ def _canonical_cell(v: Any, col: str) -> str:
     repr(float) for numbers (shortest round-trip form), an integer for n_imag."""
     if _blank(v):
         return ""
-    if col in SCHEMA_NUMERIC_COLUMNS or isinstance(v, (float, np.floating)):
+    if col in SCHEMA_NUMERIC_COLUMNS or isinstance(v, float | np.floating):
         try:
             f = float(v)
         except (TypeError, ValueError):
@@ -1270,7 +1295,7 @@ def _canonical_cell(v: Any, col: str) -> str:
         if col == "n_imag" and f.is_integer():
             return str(int(f))
         return repr(f)
-    if isinstance(v, (int, np.integer)):
+    if isinstance(v, int | np.integer):
         return str(int(v))
     return str(v).strip()
 

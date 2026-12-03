@@ -1,8 +1,8 @@
-"""CoChem-SCRIBE v1.0 deterministic manuscript starters & `CoChem-BASE` citation delegation (R11)."""
+"""CoChem-SCRIBE v1.0 deterministic manuscript starters & `CoChem-BASE` citation delegation."""
 
 from __future__ import annotations
 
-from .citations import FallbackCitation, extract_bibtex_keys, generate_citations_bundle
+from .citations import extract_bibtex_keys, generate_citations_bundle
 from .starters import (
     EXPERIMENTAL_PLACEHOLDER,
     INTERPRETATION_PLACEHOLDER,
@@ -15,7 +15,6 @@ from .starters import (
 __all__ = [
     "EXPERIMENTAL_PLACEHOLDER",
     "INTERPRETATION_PLACEHOLDER",
-    "FallbackCitation",
     "build_manuscript_starters",
     "extract_bibtex_keys",
     "generate_citations_bundle",

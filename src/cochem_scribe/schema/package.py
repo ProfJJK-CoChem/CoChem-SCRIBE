@@ -18,11 +18,16 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class BundleStatus(str, Enum):
-    """Lifecycle status of a CoChem-SCRIBE publication bundle prior to and after ORACLE audit."""
+    """Lifecycle status of a CoChem-SCRIBE publication bundle prior to and after audit."""
 
     AWAITING_HUMAN_VERIFICATION = "AWAITING_HUMAN_VERIFICATION"
     VERIFIED_FOR_PI_SIGNOFF = "VERIFIED_FOR_PI_SIGNOFF"
     PUBLICATION_READY = "PUBLICATION_READY"
+    DRAFT_PENDING_DATA = "DRAFT_PENDING_DATA"
+
+
+# Canonical unified alias so figure modules and package manifests share one Enum
+BundleState = BundleStatus
 
 
 class ByteSpanProvenance(BaseModel):
@@ -218,6 +223,7 @@ def load_publication_manifest(path: str | Path) -> PublicationPackageManifest:
 
 __all__ = [
     "PUBLICATION_PACKAGE_SCHEMA",
+    "BundleState",
     "BundleStatus",
     "ByteSpanProvenance",
     "PublicationArtifactEntry",

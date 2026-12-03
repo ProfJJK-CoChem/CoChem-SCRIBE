@@ -11,17 +11,21 @@ Responsibilities:
      hcooh-hsh_T_STAT_mlff_benchmark.csv.
   3. Compute B_e signed percent errors vs. revDSD-PBEP86-D4/jun-cc-pV(T+d)Z and
      Bland-Altman statistics (MACE-OFF-23L vs. DLPNO-CCSD(T1)/CBS).
-  4. Enforce GATE-MEASURED-WALLTIME-ONLY: reject/strip any synthetic CPU-equivalent
-     extrapolation (such as the legacy 610 min wB97X-V ORCA CPU eq. bar) so ONLY
-     measured wall-times with explicit hardware tags enter F7(b).
+  4. Parse genuine ORCA ``TOTAL RUN TIME:`` solver logs and verified runtime manifests
+     with zero hardcoded per-isomer constants and zero per-leg multiplications; emit
+     explicit ``status="PENDING"``, ``wall_time_s=None``, ``is_measured=False`` when
+     no real solver log or verified runtime receipt exists.
   5. Emit f6_f7_datasource.json with SHA-256 provenance digests for all input files.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import math
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +37,10 @@ T1A_FILENAME = "hcooh-hsh_T1A_rel_energetics.csv"
 T2A_FILENAME = "hcooh-hsh_T2A_rotational_constants.csv"
 TSTAT_FILENAME = "hcooh-hsh_T_STAT_mlff_benchmark.csv"
 MLFF_FILENAME = "mlff_benchmark_full.csv"
+WALLTIME_MANIFEST_FILENAMES: tuple[str, ...] = (
+    "walltime_manifest.json",
+    "measured_walltimes.json",
+)
 DATASOURCE_FILENAME = "f6_f7_datasource.json"
 
 METHOD_DE_COLS: dict[str, str] = {
@@ -74,53 +82,71 @@ ALL_BENCHMARK_METHODS: list[tuple[str, str]] = [
     ("\u03c9B97X-V", r"$\omega$B97X-V"),
 ]
 
-# Measured per-isomer campaign wall-times (seconds) from staged hcooh-hsh ORCA/GPU4PySCF logs
-# (matched to F7_render_f7_pareto.py measured campaign logs for hcooh-hsh, N=8 isomers).
-MEASURED_QM_PER_ISOMER_WALL_S: dict[str, dict[str, Any]] = {
+# Non-numeric display metadata only; wall-times MUST come from parsed solver logs
+# or verified runtime receipts (never hardcoded literals or per-leg multiplications).
+QM_WALLTIME_METADATA: dict[str, dict[str, str]] = {
     "GFN2-xTB": {
-        "mean_wall_s": 0.42,
         "hardware_tag": "xTB CPU",
         "stage_label": "GFN2-xTB\n(xTB CPU Opt+Freq)",
-        "provenance": "xTB/ORCA dimer Opt+Freq campaign log (hcooh-hsh, N=8)",
-        "is_measured": True,
-        "is_synthetic": False,
+        "color_key": "vermillion",
+        "log_subdir": "gfn2_xtb",
     },
     "r2SCAN-3c": {
-        "mean_wall_s": 77.2,
         "hardware_tag": "ORCA CPU",
         "stage_label": r"r$^2$SCAN-3c" + "\n(ORCA CPU Opt+Freq)",
-        "provenance": "ORCA S0_r2scan3c.out mean TOTAL RUN TIME (hcooh-hsh, N=8)",
-        "is_measured": True,
-        "is_synthetic": False,
+        "color_key": "bluish_green",
+        "log_subdir": "r2scan_3c",
     },
     "\u03c9B97X-V": {
-        "mean_wall_s": 176.4,
         "hardware_tag": "RTX 3090 GPU",
         "stage_label": r"$\omega$B97X-V" + "\n(RTX 3090 GPU)",
-        "provenance": "GPU4PySCF wb97xv_gpu_revdsd_preopt.csv mean wall_s (hcooh-hsh, N=8)",
-        "is_measured": True,
-        "is_synthetic": False,
+        "color_key": "orange",
+        "log_subdir": "wb97xv",
     },
     "revDSD": {
-        "mean_wall_s": 300.5 + 453.3,  # S1_revdsd_opt (300.5 s) + S2b_revdsd_numfreq (453.3 s)
         "hardware_tag": "ORCA CPU",
         "stage_label": "revDSD-PBEP86-D4\n(ORCA CPU Opt+Freq)",
-        "provenance": "ORCA S1_revdsd_opt.out (300.5 s) + S2b_revdsd_numfreq.out (453.3 s) (hcooh-hsh, N=8)",
-        "is_measured": True,
-        "is_synthetic": False,
+        "color_key": "reddish_purple",
+        "log_subdir": "revdsd",
     },
     "DLPNO-CBS": {
-        "mean_wall_s": 273.5 * 6.0,  # 6-leg CP aTZ/aQZ
         "hardware_tag": "ORCA CPU (6-leg CP)",
         "stage_label": "DLPNO-CCSD(T1)/CBS\n(ORCA CPU 6-leg CP)",
-        "provenance": "ORCA 6-leg CP aTZ/aQZ DLPNO-CCSD(T1) logs (273.5 s/leg x 6, hcooh-hsh, N=8)",
-        "is_measured": True,
-        "is_synthetic": False,
+        "color_key": "#333333",
+        "log_subdir": "dlpno_cbs",
     },
 }
 
+QM_WALLTIME_BAR_ORDER: tuple[str, ...] = (
+    "r2SCAN-3c",
+    "\u03c9B97X-V",
+    "revDSD",
+    "DLPNO-CBS",
+)
+
+ORCA_TOTAL_RUN_TIME_RE = re.compile(
+    r"TOTAL\s+RUN\s+TIME:\s*"
+    r"(\d+)\s+days?\s+"
+    r"(\d+)\s+hours?\s+"
+    r"(\d+)\s+minutes?\s+"
+    r"(\d+)\s+seconds?"
+    r"(?:\s+(\d+)\s+msec)?",
+    re.IGNORECASE,
+)
+
 SYNTHETIC_WALLTIME_PATTERN = re.compile(
-    r"(?i)(cpu[\s\-_]*eq|equiv|extrapolat|synthetic|estimated|projected|speedup[\s\-_]*derived)"
+    r"(?i)("
+    r"cpu[\s\-_]*eq|"
+    r"equiv|"
+    r"extrapolat|"
+    r"synthetic|"
+    r"estimated|"
+    r"projected|"
+    r"speedup[\s\-_]*derived|"
+    r"s/leg\s*[x\u00d7*]\s*\d+|"
+    r"per[\s\-_]*leg\s*[x\u00d7*]\s*\d+|"
+    r"\d+(?:\.\d+)?\s*[x\u00d7*]\s*\d+\s*legs?"
+    r")"
 )
 
 
@@ -137,20 +163,361 @@ def resolve_input_file(data_dir: Path, filename: str) -> Path:
     for cand in candidates:
         if cand.is_file():
             return cand
-    raise FileNotFoundError(f"Required real data file not found: {filename} (searched under {data_dir})")
+    raise FileNotFoundError(
+        f"Required real data file not found: {filename} (searched under {data_dir})"
+    )
+
+
+def parse_orca_total_run_time_seconds(log_path: Path) -> float | None:
+    """Parse genuine ORCA ``TOTAL RUN TIME: D days H hours M minutes S seconds [M msec]``.
+
+    Returns total wall-time in seconds from the final ``TOTAL RUN TIME:`` line in
+    ``log_path``, or ``None`` if the file does not exist or has no valid timing line.
+    """
+    p = Path(log_path)
+    if not p.is_file():
+        return None
+    text = p.read_text(encoding="utf-8", errors="replace")
+    matches = list(ORCA_TOTAL_RUN_TIME_RE.finditer(text))
+    if not matches:
+        return None
+    m = matches[-1]
+    days = int(m.group(1))
+    hours = int(m.group(2))
+    minutes = int(m.group(3))
+    seconds = int(m.group(4))
+    msec = int(m.group(5)) if m.group(5) is not None else 0
+    total = days * 86400.0 + hours * 3600.0 + minutes * 60.0 + seconds + (msec / 1000.0)
+    if not math.isfinite(total) or total <= 0.0:
+        return None
+    return float(total)
+
+
+def _pending_walltime_entry(
+    key: str,
+    *,
+    reason: str = "PENDING: no verified solver log or runtime receipt staged",
+) -> dict[str, Any]:
+    meta = QM_WALLTIME_METADATA.get(
+        key,
+        {
+            "hardware_tag": "PENDING",
+            "stage_label": f"{key}\n(PENDING)",
+            "color_key": "grey",
+        },
+    )
+    return {
+        "key": key,
+        "stage_label": meta["stage_label"],
+        "hardware_tag": meta["hardware_tag"],
+        "color_key": meta["color_key"],
+        "status": "PENDING",
+        "wall_time_s": None,
+        "mean_wall_s": None,
+        "campaign_min": None,
+        "is_measured": False,
+        "is_synthetic": False,
+        "provenance": reason,
+    }
+
+
+def _resolve_log_path(raw_path: str | Path, base_dir: Path | None) -> Path:
+    p = Path(raw_path)
+    if p.is_absolute() or base_dir is None:
+        return p
+    return (base_dir / p).resolve()
+
+
+def _parse_single_manifest_entry(
+    key: str,
+    raw: Mapping[str, Any],
+    *,
+    n_isomers: int | None,
+    base_dir: Path | None,
+) -> dict[str, Any]:
+    meta = QM_WALLTIME_METADATA.get(
+        key,
+        {
+            "hardware_tag": str(raw.get("hardware_tag", "")).strip(),
+            "stage_label": str(raw.get("stage_label", key)),
+            "color_key": str(raw.get("color_key", "grey")),
+        },
+    )
+    hw_tag = str(raw.get("hardware_tag") or meta["hardware_tag"]).strip()
+    stage_label = str(raw.get("stage_label") or meta["stage_label"])
+    color_key = str(raw.get("color_key") or meta["color_key"])
+    provenance = str(raw.get("provenance") or "").strip()
+
+    # Preserve explicitly synthetic entries so the gate records & rejects them loudly
+    if raw.get("is_synthetic", False):
+        wall_s = raw.get("mean_wall_s", raw.get("wall_time_s"))
+        camp_m = raw.get("campaign_min")
+        if camp_m is None and isinstance(wall_s, int | float) and n_isomers:
+            camp_m = float(wall_s) * n_isomers / 60.0
+        return {
+            "key": key,
+            "stage_label": stage_label,
+            "hardware_tag": hw_tag,
+            "color_key": color_key,
+            "status": "REJECTED_SYNTHETIC",
+            "wall_time_s": wall_s,
+            "mean_wall_s": wall_s,
+            "campaign_min": camp_m,
+            "is_measured": False,
+            "is_synthetic": True,
+            "provenance": provenance or "synthetic entry",
+        }
+
+    # Mode A: Real ORCA solver log paths declared in manifest
+    log_paths_raw = raw.get("orca_logs") or raw.get("log_paths")
+    if isinstance(log_paths_raw, list) and log_paths_raw:
+        parsed_secs: list[float] = []
+        log_digests: dict[str, str] = {}
+        missing_or_invalid: list[str] = []
+        for lp in log_paths_raw:
+            resolved = _resolve_log_path(lp, base_dir)
+            sec = parse_orca_total_run_time_seconds(resolved)
+            if sec is None:
+                missing_or_invalid.append(resolved.name)
+            else:
+                parsed_secs.append(sec)
+                log_digests[resolved.name] = sha256_file(resolved)
+        if missing_or_invalid or not parsed_secs:
+            return _pending_walltime_entry(
+                key,
+                reason=f"PENDING: missing or unparseable ORCA log(s): {', '.join(missing_or_invalid)}",
+            )
+        mean_s = float(np.mean(parsed_secs))
+        total_s = float(np.sum(parsed_secs))
+        camp_min = total_s / 60.0
+        return {
+            "key": key,
+            "stage_label": stage_label,
+            "hardware_tag": hw_tag,
+            "color_key": color_key,
+            "status": "MEASURED",
+            "wall_time_s": mean_s,
+            "mean_wall_s": mean_s,
+            "total_wall_s": total_s,
+            "campaign_min": camp_min,
+            "log_count": len(parsed_secs),
+            "log_sha256": log_digests,
+            "is_measured": True,
+            "is_synthetic": False,
+            "provenance": provenance
+            or f"Parsed ORCA TOTAL RUN TIME from {len(parsed_secs)} solver log(s)",
+        }
+
+    # Mode B: Real CSV runtime receipt declared in manifest (e.g. GPU4PySCF wall_s CSV)
+    csv_raw = raw.get("csv_path")
+    if csv_raw:
+        csv_path = _resolve_log_path(csv_raw, base_dir)
+        wall_col = str(raw.get("wall_column") or "wall_s")
+        if not csv_path.is_file():
+            return _pending_walltime_entry(
+                key,
+                reason=f"PENDING: runtime CSV receipt not found: {csv_path.name}",
+            )
+        df = pd.read_csv(csv_path, encoding="utf-8-sig")
+        if wall_col not in df.columns:
+            return _pending_walltime_entry(
+                key,
+                reason=f"PENDING: column {wall_col!r} missing from {csv_path.name}",
+            )
+        vals = pd.to_numeric(df[wall_col], errors="coerce").to_numpy(dtype=float)
+        if vals.size == 0 or not np.all(np.isfinite(vals)) or np.any(vals <= 0.0):
+            return _pending_walltime_entry(
+                key,
+                reason=f"PENDING: non-finite or non-positive timings in {csv_path.name}",
+            )
+        mean_s = float(np.mean(vals))
+        total_s = float(np.sum(vals))
+        return {
+            "key": key,
+            "stage_label": stage_label,
+            "hardware_tag": hw_tag,
+            "color_key": color_key,
+            "status": "MEASURED",
+            "wall_time_s": mean_s,
+            "mean_wall_s": mean_s,
+            "total_wall_s": total_s,
+            "campaign_min": total_s / 60.0,
+            "log_count": int(vals.size),
+            "source_sha256": sha256_file(csv_path),
+            "is_measured": True,
+            "is_synthetic": False,
+            "provenance": provenance
+            or f"{csv_path.name} ({wall_col}, N={vals.size})",
+        }
+
+    # Mode C: Verified pre-extracted measured receipt in manifest JSON
+    wall_raw = raw.get("wall_time_s", raw.get("mean_wall_s"))
+    is_meas = raw.get("is_measured") is True
+    status_raw = str(raw.get("status") or ("MEASURED" if is_meas else "PENDING")).upper()
+    if status_raw == "PENDING" or not is_meas or wall_raw is None:
+        return _pending_walltime_entry(
+            key,
+            reason=provenance or "PENDING: no measured solver wall-time recorded",
+        )
+
+    wall_val = float(wall_raw)
+    camp_raw = raw.get("campaign_min")
+    if camp_raw is not None:
+        camp_val = float(camp_raw)
+    elif raw.get("total_wall_s") is not None:
+        camp_val = float(raw["total_wall_s"]) / 60.0
+    elif n_isomers is not None and n_isomers > 0:
+        camp_val = wall_val * n_isomers / 60.0
+    else:
+        camp_val = wall_val / 60.0
+
+    return {
+        "key": key,
+        "stage_label": stage_label,
+        "hardware_tag": hw_tag,
+        "color_key": color_key,
+        "status": "MEASURED",
+        "wall_time_s": wall_val,
+        "mean_wall_s": wall_val,
+        "campaign_min": camp_val,
+        "is_measured": True,
+        "is_synthetic": False,
+        "provenance": provenance,
+    }
+
+
+def parse_walltime_from_manifest(
+    source: Path | Mapping[str, Any] | None,
+    *,
+    n_isomers: int | None = None,
+    base_dir: Path | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Read authentic measured wall-time receipts from a manifest JSON, dict, or data directory.
+
+    Supports:
+      - Explicit manifest JSON / dict with ``levels`` (or top-level method keys) referencing
+        real ORCA ``.out`` logs (parsed via ``parse_orca_total_run_time_seconds``), runtime CSVs,
+        or verified measured receipts.
+      - Directory discovery of ``walltime_manifest.json`` / ``measured_walltimes.json``,
+        staged ``orca_logs/<level>/*.out`` (or ``walltime_logs/<level>/*.out``), and
+        ``wb97xv_gpu_revdsd_preopt.csv``.
+
+    Never fabricates or hardcodes wall-times; missing levels are absent or marked ``PENDING``.
+    """
+    if source is None:
+        return {}
+
+    entries: dict[str, dict[str, Any]] = {}
+    resolved_base = base_dir
+
+    if isinstance(source, Mapping):
+        manifest_obj: Mapping[str, Any] = source
+        levels_block = manifest_obj.get("levels") or manifest_obj.get("methods")
+        if isinstance(levels_block, Mapping):
+            for key, raw in levels_block.items():
+                if isinstance(raw, Mapping):
+                    entries[str(key)] = _parse_single_manifest_entry(
+                        str(key), raw, n_isomers=n_isomers, base_dir=resolved_base
+                    )
+        else:
+            for key, raw in manifest_obj.items():
+                if isinstance(raw, Mapping) and (
+                    "orca_logs" in raw
+                    or "log_paths" in raw
+                    or "csv_path" in raw
+                    or "mean_wall_s" in raw
+                    or "wall_time_s" in raw
+                    or "is_measured" in raw
+                    or "status" in raw
+                ):
+                    entries[str(key)] = _parse_single_manifest_entry(
+                        str(key), raw, n_isomers=n_isomers, base_dir=resolved_base
+                    )
+        return entries
+
+    path = Path(source)
+    if path.is_file():
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, Mapping):
+            raise ValueError(f"Wall-time manifest must be a JSON object: {path}")
+        return parse_walltime_from_manifest(
+            loaded, n_isomers=n_isomers, base_dir=resolved_base or path.parent
+        )
+
+    if path.is_dir():
+        resolved_base = resolved_base or path
+        # 1. Explicit manifest JSON if staged in data_dir or data_dir/downloads
+        for fname in WALLTIME_MANIFEST_FILENAMES:
+            for cand in (path / fname, path / "downloads" / fname):
+                if cand.is_file():
+                    entries.update(
+                        parse_walltime_from_manifest(
+                            cand, n_isomers=n_isomers, base_dir=cand.parent
+                        )
+                    )
+                    break
+
+        # 2. Direct ORCA log directories: orca_logs/<subdir>/*.out or walltime_logs/<subdir>/*.out
+        for log_root_name in ("orca_logs", "walltime_logs"):
+            log_root = path / log_root_name
+            if not log_root.is_dir():
+                continue
+            for key, meta in QM_WALLTIME_METADATA.items():
+                if key in entries and entries[key].get("is_measured") is True:
+                    continue
+                sub = log_root / meta["log_subdir"]
+                if not sub.is_dir():
+                    continue
+                out_files = sorted(sub.glob("*.out"))
+                if out_files:
+                    entries[key] = _parse_single_manifest_entry(
+                        key,
+                        {
+                            "orca_logs": [str(f) for f in out_files],
+                            "hardware_tag": meta["hardware_tag"],
+                            "stage_label": meta["stage_label"],
+                            "color_key": meta["color_key"],
+                        },
+                        n_isomers=n_isomers,
+                        base_dir=resolved_base,
+                    )
+
+        # 3. Staged GPU4PySCF CSV receipt for wB97X-V if present
+        if "\u03c9B97X-V" not in entries:
+            for cand in (
+                path / "wb97xv_gpu_revdsd_preopt.csv",
+                path / "downloads" / "wb97xv_gpu_revdsd_preopt.csv",
+            ):
+                if cand.is_file():
+                    meta = QM_WALLTIME_METADATA["\u03c9B97X-V"]
+                    entries["\u03c9B97X-V"] = _parse_single_manifest_entry(
+                        "\u03c9B97X-V",
+                        {
+                            "csv_path": str(cand),
+                            "wall_column": "wall_s",
+                            "hardware_tag": meta["hardware_tag"],
+                            "stage_label": meta["stage_label"],
+                            "color_key": meta["color_key"],
+                        },
+                        n_isomers=n_isomers,
+                        base_dir=resolved_base,
+                    )
+                    break
+
+    return entries
 
 
 def enforce_measured_walltime_only(
     entries: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """
-    GATE-MEASURED-WALLTIME-ONLY:
-    Partition candidate campaign wall-time entries into (accepted, rejected).
+    """Partition candidate campaign wall-time entries into ``(accepted, rejected)``.
+
     Rejects any entry that:
-      - has is_synthetic=True or is_measured!=True
-      - lacks a non-empty explicit hardware_tag
-      - contains synthetic/CPU-equivalent/extrapolated wording in key, label, hardware_tag, or provenance
-      - has non-positive or non-finite campaign_min / mean_wall_s
+      - has ``is_synthetic=True`` or ``is_measured is not True``
+      - has ``status="PENDING"``
+      - lacks a non-empty explicit ``hardware_tag``
+      - contains synthetic/CPU-equivalent/extrapolated/per-leg-multiplied wording
+      - has non-positive, ``None``, or non-finite ``campaign_min`` / ``mean_wall_s``
     """
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
@@ -159,11 +526,13 @@ def enforce_measured_walltime_only(
         reasons: list[str] = []
         if entry.get("is_synthetic", False):
             reasons.append("is_synthetic=True")
+        if str(entry.get("status", "")).upper() == "PENDING":
+            reasons.append("status=PENDING (no measured solver log or receipt)")
         if entry.get("is_measured") is not True:
             reasons.append("is_measured is not True")
 
         hw = str(entry.get("hardware_tag", "")).strip()
-        if not hw:
+        if not hw or hw.upper() == "PENDING":
             reasons.append("missing explicit hardware_tag")
 
         text_blob = " ".join(
@@ -172,13 +541,13 @@ def enforce_measured_walltime_only(
         )
         m = SYNTHETIC_WALLTIME_PATTERN.search(text_blob)
         if m:
-            reasons.append(f"synthetic/extrapolated marker detected: '{m.group(0)}'")
+            reasons.append(f"synthetic/extrapolated/derived marker detected: '{m.group(0)}'")
 
-        wall_s = entry.get("mean_wall_s")
+        wall_s = entry.get("mean_wall_s", entry.get("wall_time_s"))
         camp_m = entry.get("campaign_min")
-        if not isinstance(wall_s, (int, float)) or not np.isfinite(wall_s) or wall_s <= 0:
+        if not isinstance(wall_s, int | float) or isinstance(wall_s, bool) or not np.isfinite(wall_s) or wall_s <= 0:
             reasons.append("invalid mean_wall_s")
-        if not isinstance(camp_m, (int, float)) or not np.isfinite(camp_m) or camp_m <= 0:
+        if not isinstance(camp_m, int | float) or isinstance(camp_m, bool) or not np.isfinite(camp_m) or camp_m <= 0:
             reasons.append("invalid campaign_min")
 
         if reasons:
@@ -188,6 +557,9 @@ def enforce_measured_walltime_only(
             rejected.append(rej)
         else:
             acc = dict(entry)
+            acc["status"] = "MEASURED"
+            acc["wall_time_s"] = float(wall_s)
+            acc["mean_wall_s"] = float(wall_s)
             acc["gate_status"] = "ACCEPTED_MEASURED"
             accepted.append(acc)
 
@@ -195,20 +567,20 @@ def enforce_measured_walltime_only(
 
 
 def assert_measured_walltime_only(entries: list[dict[str, Any]]) -> None:
-    """Hard gate assertion: raises ValueError if any entry fails GATE-MEASURED-WALLTIME-ONLY."""
+    """Hard gate assertion: raises ValueError if any entry fails measured-walltime validation."""
     accepted, rejected = enforce_measured_walltime_only(entries)
     if rejected:
         summary = "; ".join(f"{r.get('key', '?')}: {r['rejection_reason']}" for r in rejected)
-        raise ValueError(f"GATE-MEASURED-WALLTIME-ONLY violation: {summary}")
+        raise ValueError(f"Measured-walltime-only validation failed: {summary}")
     if not accepted:
-        raise ValueError("GATE-MEASURED-WALLTIME-ONLY violation: zero measured wall-time entries provided")
+        raise ValueError("Measured-walltime-only validation failed: zero measured wall-time entries provided")
 
 
 def compute_pareto_frontier(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """
-    Mark exact mathematical Pareto-optimal methods minimizing (mean_wall_s, mae_vs_cbs).
-    Method i is dominated iff there exists j != i with wall_j <= wall_i and mae_j <= mae_i
-    and at least one strict inequality.
+    """Mark exact mathematical Pareto-optimal methods minimizing ``(mean_wall_s, mae_vs_cbs)``.
+
+    Method ``i`` is dominated iff there exists ``j != i`` with ``wall_j <= wall_i`` and
+    ``mae_j <= mae_i`` and at least one strict inequality.
     """
     out = [dict(p) for p in points]
     for i, p_i in enumerate(out):
@@ -216,8 +588,12 @@ def compute_pareto_frontier(points: list[dict[str, Any]]) -> list[dict[str, Any]
         for j, p_j in enumerate(out):
             if i == j:
                 continue
-            if (p_j["mean_wall_s"] <= p_i["mean_wall_s"] and p_j["mae_vs_cbs"] <= p_i["mae_vs_cbs"]) and (
-                p_j["mean_wall_s"] < p_i["mean_wall_s"] or p_j["mae_vs_cbs"] < p_i["mae_vs_cbs"]
+            if (
+                p_j["mean_wall_s"] <= p_i["mean_wall_s"]
+                and p_j["mae_vs_cbs"] <= p_i["mae_vs_cbs"]
+            ) and (
+                p_j["mean_wall_s"] < p_i["mean_wall_s"]
+                or p_j["mae_vs_cbs"] < p_i["mae_vs_cbs"]
             ):
                 dominated = True
                 break
@@ -225,8 +601,13 @@ def compute_pareto_frontier(points: list[dict[str, Any]]) -> list[dict[str, Any]
     return out
 
 
-def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
-    """Run Layer 1 verification and extraction on real staged HCOOH-H2S CSVs."""
+def extract_f6_f7_datasource(
+    data_dir: Path,
+    out_dir: Path,
+    *,
+    walltime_manifest: Path | Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run Layer 1 verification and extraction on real staged HCOOH-H2S CSVs and solver logs."""
     t1a_path = resolve_input_file(data_dir, T1A_FILENAME)
     t2a_path = resolve_input_file(data_dir, T2A_FILENAME)
     tstat_path = resolve_input_file(data_dir, TSTAT_FILENAME)
@@ -246,14 +627,14 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
         raise ValueError(f"Isomer alignment mismatch between T1A {w_isos} and T2A {t2a_isos}")
 
     y_cbs = t1a["dE_e_DLPNO_kcal"].to_numpy(dtype=float)
-    y_rev_dE = t1a["dE_e_revDSD_kcal"].to_numpy(dtype=float)
-    y_rev_B = t2a["B_e_revDSD_MHz"].to_numpy(dtype=float)
+    y_rev_de = t1a["dE_e_revDSD_kcal"].to_numpy(dtype=float)
+    y_rev_b = t2a["B_e_revDSD_MHz"].to_numpy(dtype=float)
 
     if not np.all(np.isfinite(y_cbs)):
         raise ValueError("Incomplete DLPNO-CCSD(T1)/CBS reference energies (NaN/inf detected)")
-    if not np.all(np.isfinite(y_rev_dE)):
+    if not np.all(np.isfinite(y_rev_de)):
         raise ValueError("Incomplete revDSD reference energies (NaN/inf detected)")
-    if not np.all(np.isfinite(y_rev_B)) or np.any(y_rev_B <= 0):
+    if not np.all(np.isfinite(y_rev_b)) or np.any(y_rev_b <= 0):
         raise ValueError("Invalid revDSD B_e reference constants")
 
     n_isos = len(w_isos)
@@ -282,7 +663,6 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
         rho_val, _ = stats.spearmanr(yv, y_cbs)
         tau_val, _ = stats.kendalltau(yv, y_cbs)
 
-        # Cross-verify against staged T_STAT table within 1e-9
         if m_name in tstat_cbs.index:
             ref_row = tstat_cbs.loc[m_name]
             for metric_name, calc_val, col_name in (
@@ -311,11 +691,11 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
             "kendall_tau": float(tau_val),
         }
 
-    # Also compute exact revDSD vs DLPNO-CCSD(T1)/CBS stats
-    rev_diffs = y_rev_dE - y_cbs
-    rev_slope, rev_int, rev_r, _, _ = stats.linregress(y_cbs, y_rev_dE)
-    rev_rho, _ = stats.spearmanr(y_rev_dE, y_cbs)
-    rev_tau, _ = stats.kendalltau(y_rev_dE, y_cbs)
+    # Exact revDSD vs DLPNO-CCSD(T1)/CBS stats
+    rev_diffs = y_rev_de - y_cbs
+    rev_slope, rev_int, rev_r, _, _ = stats.linregress(y_cbs, y_rev_de)
+    rev_rho, _ = stats.spearmanr(y_rev_de, y_cbs)
+    rev_tau, _ = stats.kendalltau(y_rev_de, y_cbs)
     stats_vs_cbs["revDSD"] = {
         "n": n_isos,
         "mae": float(np.mean(np.abs(rev_diffs))),
@@ -336,13 +716,15 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
     mlff_wall_s: dict[str, dict[str, float]] = {}
 
     for lev in MLFF_LEVELS:
-        sub = mlff_h2s[(mlff_h2s["level"] == lev) & (mlff_h2s["isomer"].isin(w_isos))].set_index("isomer")
+        sub = mlff_h2s[
+            (mlff_h2s["level"] == lev) & (mlff_h2s["isomer"].isin(w_isos))
+        ].set_index("isomer")
         b_arr = np.array([float(sub.loc[w, "B_e_MHz"]) for w in w_isos], dtype=float)
         w_arr = np.array([float(sub.loc[w, "wall_s"]) for w in w_isos], dtype=float)
         if not np.all(np.isfinite(b_arr)) or not np.all(np.isfinite(w_arr)):
             raise ValueError(f"Non-finite B_e or wall_s for {lev} in mlff_benchmark_full.csv")
         method_b_series[lev] = [float(v) for v in b_arr]
-        be_pct_errors[lev] = [float(e) for e in ((b_arr - y_rev_B) / y_rev_B * 100.0)]
+        be_pct_errors[lev] = [float(e) for e in ((b_arr - y_rev_b) / y_rev_b * 100.0)]
         mlff_wall_s[lev] = {
             "mean_wall_s": float(np.mean(w_arr)),
             "total_wall_s": float(np.sum(w_arr)),
@@ -354,7 +736,7 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
         if not np.all(np.isfinite(b_arr)):
             raise ValueError(f"Non-finite B_e for {m_name} in {col}")
         method_b_series[m_name] = [float(v) for v in b_arr]
-        be_pct_errors[m_name] = [float(e) for e in ((b_arr - y_rev_B) / y_rev_B * 100.0)]
+        be_pct_errors[m_name] = [float(e) for e in ((b_arr - y_rev_b) / y_rev_b * 100.0)]
 
     # 4. Bland-Altman data (MACE-OFF-23L vs DLPNO-CCSD(T1)/CBS)
     ba_model = "MACE-OFF-23L"
@@ -364,7 +746,41 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
     ba_mean_bias = float(np.mean(ba_diffs))
     ba_std_bias = float(np.std(ba_diffs, ddof=1))
 
-    # 5. F7(a) Dual-Log Pareto dataset (MAE vs DLPNO-CCSD(T1)/CBS)
+    # 5. Parse authentic QM wall-times from solver logs / manifest (ZERO hardcoded literals)
+    qm_walltimes = parse_walltime_from_manifest(
+        walltime_manifest if walltime_manifest is not None else data_dir,
+        n_isomers=n_isos,
+        base_dir=data_dir,
+    )
+    # Validate any candidate QM receipts through the strict gate; reject synthetic/derived
+    qm_measured_valid: dict[str, dict[str, Any]] = {}
+    qm_pending_records: dict[str, dict[str, Any]] = {}
+    rejected_walltime: list[dict[str, Any]] = []
+
+    for key in QM_WALLTIME_METADATA:
+        rec = qm_walltimes.get(key)
+        if rec is None:
+            qm_pending_records[key] = _pending_walltime_entry(key)
+        elif rec.get("status") == "PENDING" and not rec.get("is_synthetic", False):
+            qm_pending_records[key] = rec
+        else:
+            acc_one, rej_one = enforce_measured_walltime_only([rec])
+            if acc_one:
+                qm_measured_valid[key] = acc_one[0]
+            else:
+                rejected_walltime.extend(rej_one)
+                qm_pending_records[key] = _pending_walltime_entry(
+                    key,
+                    reason=f"PENDING: candidate wall-time rejected ({rej_one[0]['rejection_reason']})",
+                )
+
+    # Also capture any extra explicitly synthetic manifest entries in the audit list
+    for extra_key, rec in qm_walltimes.items():
+        if extra_key not in QM_WALLTIME_METADATA:
+            _, rej_extra = enforce_measured_walltime_only([rec])
+            rejected_walltime.extend(rej_extra)
+
+    # 6. F7(a) Dual-Log Pareto dataset (only genuinely measured methods enter numeric Pareto)
     pareto_specs = [
         ("MMFF94s", "MMFF94s", "grey", "s", "RDKit CPU"),
         ("GFN-FF", "GFN-FF", "#555555", "^", "xTB CPU"),
@@ -380,114 +796,100 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
     ]
 
     pareto_raw: list[dict[str, Any]] = []
+    pareto_pending: list[dict[str, Any]] = []
     for key, disp, col_key, mk, hw_tag in pareto_specs:
-        if key in mlff_wall_s:
-            w_s = mlff_wall_s[key]["mean_wall_s"]
-            w_src = f"mlff_benchmark_full.csv mean wall_s (hcooh-hsh, N={n_isos})"
-        else:
-            w_s = float(MEASURED_QM_PER_ISOMER_WALL_S[key]["mean_wall_s"])
-            w_src = str(MEASURED_QM_PER_ISOMER_WALL_S[key]["provenance"])
-
         if key == "DLPNO-CBS":
-            # Reference anchor precision floor for log-y display (actual self-MAE = 0.0)
             mae_val = 0.020
             is_ref_floor = True
         else:
             mae_val = float(stats_vs_cbs[key]["mae"])
             is_ref_floor = False
 
-        pareto_raw.append(
-            {
-                "key": key,
-                "display": disp,
-                "color_key": col_key,
-                "marker": mk,
-                "hardware_tag": hw_tag,
-                "mean_wall_s": w_s,
-                "mae_vs_cbs": mae_val,
-                "is_reference_precision_floor": is_ref_floor,
-                "wall_source": w_src,
-            }
-        )
+        if key in mlff_wall_s:
+            pareto_raw.append(
+                {
+                    "key": key,
+                    "display": disp,
+                    "color_key": col_key,
+                    "marker": mk,
+                    "hardware_tag": hw_tag,
+                    "status": "MEASURED",
+                    "is_measured": True,
+                    "wall_time_s": mlff_wall_s[key]["mean_wall_s"],
+                    "mean_wall_s": mlff_wall_s[key]["mean_wall_s"],
+                    "mae_vs_cbs": mae_val,
+                    "is_reference_precision_floor": is_ref_floor,
+                    "wall_source": f"mlff_benchmark_full.csv mean wall_s (hcooh-hsh, N={n_isos})",
+                }
+            )
+        elif key in qm_measured_valid:
+            qrec = qm_measured_valid[key]
+            pareto_raw.append(
+                {
+                    "key": key,
+                    "display": disp,
+                    "color_key": col_key,
+                    "marker": mk,
+                    "hardware_tag": qrec["hardware_tag"],
+                    "status": "MEASURED",
+                    "is_measured": True,
+                    "wall_time_s": qrec["mean_wall_s"],
+                    "mean_wall_s": qrec["mean_wall_s"],
+                    "mae_vs_cbs": mae_val,
+                    "is_reference_precision_floor": is_ref_floor,
+                    "wall_source": qrec["provenance"],
+                }
+            )
+        else:
+            pareto_pending.append(
+                {
+                    "key": key,
+                    "display": disp,
+                    "color_key": col_key,
+                    "marker": mk,
+                    "hardware_tag": hw_tag,
+                    "status": "PENDING",
+                    "is_measured": False,
+                    "wall_time_s": None,
+                    "mean_wall_s": None,
+                    "mae_vs_cbs": mae_val,
+                    "is_reference_precision_floor": is_ref_floor,
+                    "wall_source": qm_pending_records[key]["provenance"],
+                }
+            )
 
     pareto_points = compute_pareto_frontier(pareto_raw)
 
-    # 6. F7(b) Measured-Only Campaign Wall-Times with GATE-MEASURED-WALLTIME-ONLY
-    candidate_walltime_entries: list[dict[str, Any]] = [
+    # 7. F7(b) Measured-Only Campaign Wall-Times + honest PENDING rows
+    candidate_measured: list[dict[str, Any]] = [
         {
             "key": "MACE-OFF-23L",
             "stage_label": "MACE-OFF-23L\n(RTX 3090 GPU)",
             "hardware_tag": "RTX 3090 GPU",
             "color_key": "sky_blue",
+            "status": "MEASURED",
+            "wall_time_s": mlff_wall_s["MACE-OFF-23L"]["mean_wall_s"],
             "mean_wall_s": mlff_wall_s["MACE-OFF-23L"]["mean_wall_s"],
             "campaign_min": mlff_wall_s["MACE-OFF-23L"]["campaign_min"],
             "is_measured": True,
             "is_synthetic": False,
-            "provenance": "mlff_benchmark_full.csv exact sum(wall_s) over 8 working isomers",
-        },
-        {
-            "key": "r2SCAN-3c",
-            "stage_label": MEASURED_QM_PER_ISOMER_WALL_S["r2SCAN-3c"]["stage_label"],
-            "hardware_tag": MEASURED_QM_PER_ISOMER_WALL_S["r2SCAN-3c"]["hardware_tag"],
-            "color_key": "bluish_green",
-            "mean_wall_s": MEASURED_QM_PER_ISOMER_WALL_S["r2SCAN-3c"]["mean_wall_s"],
-            "campaign_min": MEASURED_QM_PER_ISOMER_WALL_S["r2SCAN-3c"]["mean_wall_s"] * n_isos / 60.0,
-            "is_measured": True,
-            "is_synthetic": False,
-            "provenance": MEASURED_QM_PER_ISOMER_WALL_S["r2SCAN-3c"]["provenance"],
-        },
-        {
-            "key": "\u03c9B97X-V",
-            "stage_label": MEASURED_QM_PER_ISOMER_WALL_S["\u03c9B97X-V"]["stage_label"],
-            "hardware_tag": MEASURED_QM_PER_ISOMER_WALL_S["\u03c9B97X-V"]["hardware_tag"],
-            "color_key": "orange",
-            "mean_wall_s": MEASURED_QM_PER_ISOMER_WALL_S["\u03c9B97X-V"]["mean_wall_s"],
-            "campaign_min": MEASURED_QM_PER_ISOMER_WALL_S["\u03c9B97X-V"]["mean_wall_s"] * n_isos / 60.0,
-            "is_measured": True,
-            "is_synthetic": False,
-            "provenance": MEASURED_QM_PER_ISOMER_WALL_S["\u03c9B97X-V"]["provenance"],
-        },
-        # Legacy synthetic bar intentionally evaluated and stripped by GATE-MEASURED-WALLTIME-ONLY
-        {
-            "key": "\u03c9B97X-V_CPU_eq_legacy",
-            "stage_label": r"$\omega$B97X-V" + "\n(ORCA CPU eq.)",
-            "hardware_tag": "ORCA CPU eq. (synthetic extrapolation)",
-            "color_key": "#B0B7C0",
-            "mean_wall_s": 176.4 * 25.92,
-            "campaign_min": 176.4 * 25.92 * n_isos / 60.0,
-            "is_measured": False,
-            "is_synthetic": True,
-            "provenance": "Legacy F7_render_f7_pareto.py speedup-extrapolated CPU equivalent (~610 min)",
-        },
-        {
-            "key": "revDSD",
-            "stage_label": MEASURED_QM_PER_ISOMER_WALL_S["revDSD"]["stage_label"],
-            "hardware_tag": MEASURED_QM_PER_ISOMER_WALL_S["revDSD"]["hardware_tag"],
-            "color_key": "reddish_purple",
-            "mean_wall_s": MEASURED_QM_PER_ISOMER_WALL_S["revDSD"]["mean_wall_s"],
-            "campaign_min": MEASURED_QM_PER_ISOMER_WALL_S["revDSD"]["mean_wall_s"] * n_isos / 60.0,
-            "is_measured": True,
-            "is_synthetic": False,
-            "provenance": MEASURED_QM_PER_ISOMER_WALL_S["revDSD"]["provenance"],
-        },
-        {
-            "key": "DLPNO-CBS",
-            "stage_label": MEASURED_QM_PER_ISOMER_WALL_S["DLPNO-CBS"]["stage_label"],
-            "hardware_tag": MEASURED_QM_PER_ISOMER_WALL_S["DLPNO-CBS"]["hardware_tag"],
-            "color_key": "#333333",
-            "mean_wall_s": MEASURED_QM_PER_ISOMER_WALL_S["DLPNO-CBS"]["mean_wall_s"],
-            "campaign_min": MEASURED_QM_PER_ISOMER_WALL_S["DLPNO-CBS"]["mean_wall_s"] * n_isos / 60.0,
-            "is_measured": True,
-            "is_synthetic": False,
-            "provenance": MEASURED_QM_PER_ISOMER_WALL_S["DLPNO-CBS"]["provenance"],
-        },
+            "provenance": f"mlff_benchmark_full.csv exact sum(wall_s) over {n_isos} working isomers",
+        }
     ]
+    pending_walltime_bars: list[dict[str, Any]] = []
 
-    accepted_walltime, rejected_walltime = enforce_measured_walltime_only(candidate_walltime_entries)
+    for key in QM_WALLTIME_BAR_ORDER:
+        if key in qm_measured_valid:
+            candidate_measured.append(qm_measured_valid[key])
+        else:
+            pending_walltime_bars.append(qm_pending_records[key])
+
+    accepted_walltime, extra_rejected = enforce_measured_walltime_only(candidate_measured)
+    rejected_walltime.extend(extra_rejected)
     assert_measured_walltime_only(accepted_walltime)
 
     datasource: dict[str, Any] = {
-        "schema_version": "cochem-scribe-f6-f7-datasource/1.0",
+        "schema_version": "cochem-scribe-f6-f7-datasource/1.1",
         "project": "hcooh-hsh",
         "complex_name": "HCOOH\u00b7\u00b7\u00b7H\u2082S",
         "complex_math": "HCOOH\u2013H$_2$S",
@@ -498,8 +900,9 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
         "gates": {
             "dlpno_cbs_reference_complete": True,
             "tstat_cbs_parity_verified": True,
-            "GATE-MEASURED-WALLTIME-ONLY": "PASS",
+            "measured_walltime_only": "PASS",
             "measured_walltime_count": len(accepted_walltime),
+            "pending_walltime_count": len(pending_walltime_bars),
             "rejected_synthetic_count": len(rejected_walltime),
         },
         "provenance_sha256": {
@@ -513,8 +916,8 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
         ],
         "reference_series": {
             "dE_e_DLPNO_CBS_kcal": [float(v) for v in y_cbs],
-            "dE_e_revDSD_kcal": [float(v) for v in y_rev_dE],
-            "B_e_revDSD_MHz": [float(v) for v in y_rev_B],
+            "dE_e_revDSD_kcal": [float(v) for v in y_rev_de],
+            "B_e_revDSD_MHz": [float(v) for v in y_rev_b],
         },
         "method_dE_kcal": method_de_series,
         "method_B_e_MHz": method_b_series,
@@ -531,13 +934,19 @@ def extract_f6_f7_datasource(data_dir: Path, out_dir: Path) -> dict[str, Any]:
             "loa_lower_kcal": ba_mean_bias - 1.96 * ba_std_bias,
         },
         "f7_a_pareto_points": pareto_points,
+        "f7_a_pending_points": pareto_pending,
         "f7_b_measured_walltime": accepted_walltime,
+        "f7_b_pending_walltime": pending_walltime_bars,
         "f7_b_rejected_synthetic_audit": rejected_walltime,
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / DATASOURCE_FILENAME
-    out_path.write_text(json.dumps(datasource, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    out_path.write_text(
+        json.dumps(datasource, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     return datasource
 
 
@@ -545,18 +954,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Layer 1: Verify real HCOOH-H2S DLPNO-CCSD(T1)/CBS data and emit f6_f7_datasource.json."
     )
-    parser.add_argument("--data-dir", type=Path, required=True, help="Directory containing staged real CSV files.")
-    parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for f6_f7_datasource.json.")
+    parser.add_argument(
+        "--data-dir", type=Path, required=True, help="Directory containing staged real CSV files."
+    )
+    parser.add_argument(
+        "--out-dir", type=Path, required=True, help="Output directory for f6_f7_datasource.json."
+    )
+    parser.add_argument(
+        "--walltime-manifest",
+        type=Path,
+        default=None,
+        help="Optional explicit JSON manifest or directory of measured solver wall-time logs.",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    ds = extract_f6_f7_datasource(args.data_dir, args.out_dir)
+    ds = extract_f6_f7_datasource(
+        args.data_dir, args.out_dir, walltime_manifest=args.walltime_manifest
+    )
     print(
         f"OK Layer-1 extracted {DATASOURCE_FILENAME} "
-        f"(N={ds['n_isomers']}, GATE-MEASURED-WALLTIME-ONLY={ds['gates']['GATE-MEASURED-WALLTIME-ONLY']}, "
-        f"measured={ds['gates']['measured_walltime_count']}, "
+        f"(N={ds['n_isomers']}, measured={ds['gates']['measured_walltime_count']}, "
+        f"pending={ds['gates']['pending_walltime_count']}, "
         f"rejected_synthetic={ds['gates']['rejected_synthetic_count']})"
     )
     return 0

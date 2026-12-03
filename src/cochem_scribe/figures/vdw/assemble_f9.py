@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 
-
-from .._common import BundleState, pubstyle as ps, stamp_bundle_footer, write_figure_manifest
+from .._common import BundleState, stamp_bundle_footer, write_figure_manifest
+from .._common import pubstyle as ps
 from . import panel_f9_vib as p_f9
 from . import verify_and_extract_vdw_extended as layer1
 

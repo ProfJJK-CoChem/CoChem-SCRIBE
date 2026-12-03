@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-import numpy as np
 
 COLOR_ELSTAT = "#0072B2"    # Okabe-Ito Blue (matches 1 deg H-bond)
 COLOR_CT = "#E69F00"        # Okabe-Ito Orange (matches F4 CT/back-donation)

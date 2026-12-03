@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -23,6 +24,10 @@ from cochem_scribe.tables import (
     export_l1_l7_tables,
     export_vdw_tables,
     find_pdflatex,
+)
+
+INTERNAL_SPEC_CODE_RE = re.compile(
+    r"\b(OWN-\d+|R[1-9]|R1[0-6]|CONTRA-01|W2-AUDIT|GATE-[A-Z-]+)\b|CoChem-ORACLE AUDIT FAIL"
 )
 
 # Authentic 8-isomer HCOOH-H2S verified production CSV rows (zero fabrication)
@@ -112,15 +117,24 @@ def _assert_clean_six_formats(res) -> None:
         for tok in FORBIDDEN_PROVENANCE_CLUTTER_TOKENS:
             assert tok not in doc_xml, f"Clutter {tok!r} in {res.docx_path.name}"
 
-    # Standalone .tex and _tabular.tex have 9.5 pt booktabs and zero provenance clutter
+    # Standalone .tex and _tabular.tex have 9.5 pt booktabs and zero provenance clutter or internal spec codes
     tex_body = res.standalone_tex_path.read_text(encoding="utf-8")
     tab_body = res.tabular_tex_path.read_text(encoding="utf-8")
+    csv_body = res.csv_path.read_text(encoding="utf-8")
     assert r"\usepackage{booktabs}" in tex_body
     assert "9.5pt" in tex_body
     assert r"\toprule" in tab_body and r"\bottomrule" in tab_body
     for tok in FORBIDDEN_PROVENANCE_CLUTTER_TOKENS:
         assert tok not in tex_body
         assert tok not in tab_body
+    for label, blob in (
+        (res.standalone_tex_path.name, tex_body),
+        (res.tabular_tex_path.name, tab_body),
+        (res.csv_path.name, csv_body),
+        (res.docx_path.name, doc_xml),
+    ):
+        hit = INTERNAL_SPEC_CODE_RE.search(blob)
+        assert hit is None, f"Leaked internal spec code {hit.group(0)!r} in {label}"
 
 
 def test_vdw_tables_six_format_export_and_live_pdflatex_zero_overfull(tmp_path: Path) -> None:
@@ -192,8 +206,33 @@ def test_run_pipeline_and_build_tables_cli_end_to_end(tmp_path: Path, capsys: py
     )
     assert rc_tbl == 0
     tbl_payload = json.loads(capsys.readouterr().out)
+    assert tbl_payload["overall_passed"] is True
     assert len(tbl_payload["tables"]) == 3
     assert all(t["pdf_passed"] is True and t["max_overfull_pt"] == 0.0 for t in tbl_payload["tables"])
+
+    # 1b. CLI build-tables exits non-zero if pdflatex reports a compile error / overfull
+    bad_pdf_bin = tmp_path / "fail_pdflatex.bat"
+    bad_pdf_bin.write_text("@echo ! LaTeX Error: forced failure\n@exit /b 1\n", encoding="utf-8")
+    rc_fail = scribe_cli_main(
+        [
+            "build-tables",
+            "--data-dir",
+            str(data_dir),
+            "--out-dir",
+            str(tmp_path / "cli_tables_fail"),
+            "--campaign-slug",
+            "hcooh-hsh",
+            "--pathway",
+            "vdw_topos",
+            "--tables",
+            "T1A",
+            "--pdflatex",
+            str(bad_pdf_bin),
+        ]
+    )
+    assert rc_fail == 1
+    fail_payload = json.loads(capsys.readouterr().out)
+    assert fail_payload["overall_passed"] is False
 
     # 2. Full 4-layer pipeline via Python & CLI
     pipe_out = tmp_path / "cli_pipeline"

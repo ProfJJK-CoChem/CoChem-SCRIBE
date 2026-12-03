@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -14,7 +15,7 @@ import numpy as np
 from .pubstyle_l1_l7 import PALETTE, apply_pubstyle, style_axes
 
 
-def draw_panel(ax_top: plt.Axes, ax_bot: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax_top: plt.Axes, ax_bot: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render Panel (b) split diagnostic (top: RMSD trajectory, bottom: % dA/dB/dC)."""
     style_axes(ax_top, grid_axis="y")
     style_axes(ax_bot, grid_axis="y")
@@ -73,18 +74,18 @@ def draw_panel(ax_top: plt.Axes, ax_bot: plt.Axes, datasource: Dict[str, Any]) -
     ax_top.set_title("(b) L1 → L2 Blow-Up → L3 Rescue Diagnostic (84 Lines)", loc="left", pad=10)
 
     w = 0.24
-    dA = [cbu["levels"][t]["dA_pct"] for t in tiers]
-    dB = [cbu["levels"][t]["dB_pct"] for t in tiers]
-    dC = [cbu["levels"][t]["dC_pct"] for t in tiers]
+    da_vals = [cbu["levels"][t]["dA_pct"] for t in tiers]
+    db_vals = [cbu["levels"][t]["dB_pct"] for t in tiers]
+    dc_vals = [cbu["levels"][t]["dC_pct"] for t in tiers]
 
     ax_bot.axhline(0.0, color="#212529", linewidth=0.9, zorder=2)
-    ax_bot.bar(x - w, dA, width=w * 0.9, color="#4C78A8", edgecolor="#212529", lw=0.6, label=r"$\Delta A_0/A_0$", zorder=3)
-    ax_bot.bar(x, dB, width=w * 0.9, color="#F58518", edgecolor="#212529", lw=0.6, label=r"$\Delta B_0/B_0$", zorder=3)
-    ax_bot.bar(x + w, dC, width=w * 0.9, color="#54A24B", edgecolor="#212529", lw=0.6, label=r"$\Delta C_0/C_0$", zorder=3)
+    ax_bot.bar(x - w, da_vals, width=w * 0.9, color="#4C78A8", edgecolor="#212529", lw=0.6, label=r"$\Delta A_0/A_0$", zorder=3)
+    ax_bot.bar(x, db_vals, width=w * 0.9, color="#F58518", edgecolor="#212529", lw=0.6, label=r"$\Delta B_0/B_0$", zorder=3)
+    ax_bot.bar(x + w, dc_vals, width=w * 0.9, color="#54A24B", edgecolor="#212529", lw=0.6, label=r"$\Delta C_0/C_0$", zorder=3)
 
-    ax_bot.text(1 - w, dA[1] + 0.7, f"+{dA[1]:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color="#2B3A4A")
-    ax_bot.text(1, dB[1] - 0.8, f"{dB[1]:.1f}%", ha="center", va="top", fontsize=6.8, fontweight="bold", color="#B2182B")
-    ax_bot.text(1 + w, dC[1] - 0.8, f"{dC[1]:.1f}%", ha="center", va="top", fontsize=6.8, fontweight="bold", color="#B2182B")
+    ax_bot.text(1 - w, da_vals[1] + 0.7, f"+{da_vals[1]:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color="#2B3A4A")
+    ax_bot.text(1, db_vals[1] - 0.8, f"{db_vals[1]:.1f}%", ha="center", va="top", fontsize=6.8, fontweight="bold", color="#B2182B")
+    ax_bot.text(1 + w, dc_vals[1] - 0.8, f"{dc_vals[1]:.1f}%", ha="center", va="top", fontsize=6.8, fontweight="bold", color="#B2182B")
 
     ax_bot.set_ylim(-18.5, 14.5)
     ax_bot.set_xticks(x)
@@ -93,7 +94,7 @@ def draw_panel(ax_top: plt.Axes, ax_bot: plt.Axes, datasource: Dict[str, Any]) -
     ax_bot.legend(loc="upper right", fontsize=6.8, ncol=1, frameon=True)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 3 Panel (b)")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

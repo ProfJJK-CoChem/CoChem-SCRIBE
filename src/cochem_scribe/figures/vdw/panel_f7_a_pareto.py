@@ -4,11 +4,11 @@ Layer 2 Panel Script: panel_f7_a_pareto.py
 Panel (a) of Figure F7: Dual-Log Cost-Accuracy Pareto Frontier
 with explicit y-axis label 'MAE vs. DLPNO-CCSD(T1)/CBS (kcal/mol)'.
 """
+
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 
 def _import_pubstyle(data_dir: Path | None = None):
     from .._common import load_pubstyle
+
     return load_pubstyle()
 
 
@@ -43,22 +44,29 @@ PARETO_LABEL_OFFSETS: dict[str, tuple[float, float]] = {
 
 
 def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, Any]:
-    """Draw Panel F7(a) onto the provided Axes using verified datasource JSON."""
-    pts = datasource["f7_a_pareto_points"]
+    """Draw Panel F7(a) onto the provided Axes using verified measured datasource JSON."""
+    raw_pts = list(datasource.get("f7_a_pareto_points", []))
+    pts = [
+        p
+        for p in raw_pts
+        if str(p.get("status", "MEASURED")).upper() != "PENDING"
+        and p.get("mean_wall_s") is not None
+    ]
+    pending_pts = list(datasource.get("f7_a_pending_points", []))
     n_isos = int(datasource["n_isomers"])
     complex_math = datasource.get("complex_math", "HCOOH\u2013H$_2$S")
 
-    pareto_pts = sorted([p for p in pts if p["pareto"]], key=lambda d: d["mean_wall_s"])
-    px = [p["mean_wall_s"] for p in pareto_pts]
-    py = [p["mae_vs_cbs"] for p in pareto_pts]
-
-    ax.plot(px, py, color=ps.OKABE_ITO["orange"], lw=1.7, ls="-", zorder=3, label="Pareto Frontier")
-    ax.fill_between(px, py, 20.0, color="#FFF5E6", alpha=0.45, zorder=1)
+    pareto_pts = sorted([p for p in pts if p.get("pareto")], key=lambda d: d["mean_wall_s"])
+    if pareto_pts:
+        px = [p["mean_wall_s"] for p in pareto_pts]
+        py = [p["mae_vs_cbs"] for p in pareto_pts]
+        ax.plot(px, py, color=ps.OKABE_ITO["orange"], lw=1.7, ls="-", zorder=3, label="Pareto Frontier")
+        ax.fill_between(px, py, 20.0, color="#FFF5E6", alpha=0.45, zorder=1)
 
     for p in pts:
         col = _resolve_color(p["color_key"], ps)
         mk = p["marker"]
-        sz = 52 if mk == "*" else (42 if p["pareto"] else 30)
+        sz = 52 if mk == "*" else (42 if p.get("pareto") else 30)
         ax.scatter(
             p["mean_wall_s"],
             p["mae_vs_cbs"],
@@ -80,17 +88,31 @@ def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, A
             xytext=(dx, dy),
             textcoords="offset points",
             fontsize=5.2,
-            fontweight="bold" if p["pareto"] else "normal",
-            color="#0B2545" if p["pareto"] else "#222222",
-            bbox=dict(
-                boxstyle="round,pad=0.14",
-                fc="#FFFDF9" if p["pareto"] else "white",
-                ec=ps.OKABE_ITO["orange"] if p["pareto"] else "0.78",
-                lw=0.55 if p["pareto"] else 0.35,
-                alpha=0.92,
-            ),
-            arrowprops=dict(arrowstyle="-", color="0.40", lw=0.45, shrinkA=0, shrinkB=2),
+            fontweight="bold" if p.get("pareto") else "normal",
+            color="#0B2545" if p.get("pareto") else "#222222",
+            bbox={
+                "boxstyle": "round,pad=0.14",
+                "fc": "#FFFDF9" if p.get("pareto") else "white",
+                "ec": ps.OKABE_ITO["orange"] if p.get("pareto") else "0.78",
+                "lw": 0.55 if p.get("pareto") else 0.35,
+                "alpha": 0.92,
+            },
+            arrowprops={"arrowstyle": "-", "color": "0.40", "lw": 0.45, "shrinkA": 0, "shrinkB": 2},
             zorder=6,
+        )
+
+    if pending_pts:
+        pending_names = ", ".join(str(p.get("key", "")) for p in pending_pts)
+        ax.text(
+            0.98,
+            0.97,
+            f"Wall-time PENDING:\n{pending_names}",
+            transform=ax.transAxes,
+            ha="right",
+            va="top",
+            fontsize=5.0,
+            color="#64748B",
+            bbox={"boxstyle": "round,pad=0.18", "fc": "#F8FAFC", "ec": "#CBD5E1", "lw": 0.5},
         )
 
     ax.set_xscale("log")
@@ -99,8 +121,14 @@ def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, A
     ax.set_ylim(0.011, 22.0)
     ax.set_xlabel("Mean Wall Time per Isomer (seconds, log scale)", fontsize=7.3)
     ax.set_ylabel("MAE vs. DLPNO-CCSD(T1)/CBS (kcal/mol)", fontsize=7.3)
-    ax.set_title(f"(a) {complex_math} Cost\u2013Accuracy Pareto ($N={n_isos}$)", loc="left", fontsize=8.0, fontweight="bold")
-    ax.legend(loc="lower left", fontsize=6.0, frameon=True, framealpha=0.92)
+    ax.set_title(
+        f"(a) {complex_math} Cost\u2013Accuracy Pareto ($N={n_isos}$)",
+        loc="left",
+        fontsize=8.0,
+        fontweight="bold",
+    )
+    if pareto_pts:
+        ax.legend(loc="lower left", fontsize=6.0, frameon=True, framealpha=0.92)
     ax.grid(True, which="both", color="0.88", lw=0.4, ls=":")
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -111,6 +139,7 @@ def draw_panel(ax: plt.Axes, datasource: dict[str, Any], ps: Any) -> dict[str, A
         "yscale": ax.get_yscale(),
         "ylabel": ax.get_ylabel(),
         "pareto_keys": [p["key"] for p in pareto_pts],
+        "pending_keys": [p["key"] for p in pending_pts],
     }
 
 

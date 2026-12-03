@@ -141,7 +141,7 @@ def extract_pes_grid_from_staged_pdf(pdf_path: Path) -> dict[str, Any]:
     lut = np.array([cmap(i / 255.0)[:3] for i in range(256)])
     nan_rgb = np.array([0xD9 / 255.0, 0xD9 / 255.0, 0xD9 / 255.0])
 
-    def rgb_to_dE(rgb: tuple[float, float, float]) -> float | None:
+    def rgb_to_de(rgb: tuple[float, float, float]) -> float | None:
         arr = np.asarray(rgb, float)
         if np.linalg.norm(arr - nan_rgb) < 0.02:
             return float("nan")
@@ -173,7 +173,7 @@ def extract_pes_grid_from_staged_pdf(pdf_path: Path) -> dict[str, Any]:
                 cx = float(np.mean([p[0] for p in pts]))
                 cy = float(np.mean([p[1] for p in pts]))
                 if 10 < cx < 220 and 200 < cy < 430:
-                    val = rgb_to_dE(cur_rg)
+                    val = rgb_to_de(cur_rg)
                     if val is not None:
                         cells.append((cx, cy, val))
             cur_pts = []
@@ -208,24 +208,24 @@ def extract_pes_grid_from_staged_pdf(pdf_path: Path) -> dict[str, Any]:
                     z[ri, ti] = float(np.median(fin))
 
     # 2. Extract exact Panel (c) vector valley curve (high-precision blue & grey polylines)
-    blue_idx = next(i for i, l in enumerate(lines) if "0.4470588235 0.6980392157 RG" in l)
+    blue_idx = next(i for i, ln in enumerate(lines) if "0.4470588235 0.6980392157 RG" in ln)
     blue_pts: list[tuple[float, float]] = []
-    for l in lines[blue_idx + 1 : blue_idx + 40]:
-        m = re.match(r"^([\d.]+)\s+([\d.]+)\s+[ml]$", l.strip())
+    for ln in lines[blue_idx + 1 : blue_idx + 40]:
+        m = re.match(r"^([\d.]+)\s+([\d.]+)\s+[ml]$", ln.strip())
         if m:
             blue_pts.append((float(m.group(1)), float(m.group(2))))
-        elif l.strip() == "S":
+        elif ln.strip() == "S":
             break
 
-    grey_indices = [i for i, l in enumerate(lines) if "0.4980392157 G" in l]
+    grey_indices = [i for i, ln in enumerate(lines) if "0.4980392157 G" in ln]
     grey_pts: list[tuple[float, float]] = []
     for gi in grey_indices:
         pts_tmp = []
-        for l in lines[gi + 1 : gi + 40]:
-            m = re.match(r"^([\d.]+)\s+([\d.]+)\s+[ml]$", l.strip())
+        for ln in lines[gi + 1 : gi + 40]:
+            m = re.match(r"^([\d.]+)\s+([\d.]+)\s+[ml]$", ln.strip())
             if m:
                 pts_tmp.append((float(m.group(1)), float(m.group(2))))
-            elif l.strip() == "S":
+            elif ln.strip() == "S":
                 break
         if len(pts_tmp) >= 24:
             grey_pts = pts_tmp
@@ -234,11 +234,11 @@ def extract_pes_grid_from_staged_pdf(pdf_path: Path) -> dict[str, Any]:
     x_left, x_right = blue_pts[0][0], blue_pts[-1][0]
     yticks_left: list[float] = []
     yticks_right: list[float] = []
-    for i, l in enumerate(lines[:-1]):
-        m1 = re.match(rf"^{x_left:.2f}\s+([\d.]+)\s+m$", l.strip())
+    for i, ln in enumerate(lines[:-1]):
+        m1 = re.match(rf"^{x_left:.2f}\s+([\d.]+)\s+m$", ln.strip())
         if m1 and re.match(rf"^{x_left + 3.0:.2f}\s+[\d.]+\s+l$", lines[i + 1].strip()):
             yticks_left.append(float(m1.group(1)))
-        m2 = re.match(rf"^{x_right:.3f}\s+([\d.]+)\s+m$", l.strip())
+        m2 = re.match(rf"^{x_right:.3f}\s+([\d.]+)\s+m$", ln.strip())
         if m2 and re.match(rf"^{x_right - 3.0:.3f}\s+[\d.]+\s+l$", lines[i + 1].strip()):
             yticks_right.append(float(m2.group(1)))
     yticks_left = sorted(set(yticks_left))
@@ -246,14 +246,14 @@ def extract_pes_grid_from_staged_pdf(pdf_path: Path) -> dict[str, Any]:
     y0, y4 = yticks_left[0], yticks_left[-1]
     r0, r_top = yticks_right[0], yticks_right[-1]
 
-    valley_dE = [round((y - y0) / (y4 - y0) * 4.0, 4) for _, y in blue_pts[:-1]]
-    valley_R = [round(3.6 + (y - r0) / (r_top - r0) * 1.2, 3) for _, y in grey_pts[:-1]]
+    valley_de = [round((y - y0) / (y4 - y0) * 4.0, 4) for _, y in blue_pts[:-1]]
+    valley_r = [round(3.6 + (y - r0) / (r_top - r0) * 1.2, 3) for _, y in grey_pts[:-1]]
 
     # Refine the minimum cell in each column of z with the exact Panel (c) vector energy
     for j in range(len(t_grid)):
-        ri_min = int(np.argmin(np.abs(r_grid - valley_R[j])))
+        ri_min = int(np.argmin(np.abs(r_grid - valley_r[j])))
         if np.isfinite(z[ri_min, j]):
-            z[ri_min, j] = valley_dE[j]
+            z[ri_min, j] = valley_de[j]
 
     n_conv = int(np.isfinite(z).sum())
     if n_conv != 231:
@@ -273,8 +273,8 @@ def extract_pes_grid_from_staged_pdf(pdf_path: Path) -> dict[str, Any]:
         "n_total_cells": int(z.size),
         "n_excluded_or_unconverged": int(np.isnan(z).sum()),
         "valley_theta_deg": [round(float(x), 1) for x in t_grid],
-        "valley_dE_kcal": valley_dE,
-        "valley_R_A": valley_R,
+        "valley_dE_kcal": valley_de,
+        "valley_R_A": valley_r,
     }
 
 

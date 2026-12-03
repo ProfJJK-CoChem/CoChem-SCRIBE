@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -18,7 +19,7 @@ import numpy as np
 from .pubstyle_l1_l7 import PALETTE, apply_pubstyle, style_axes
 
 
-def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render Panel (b) Completed-Complex % B0 Signed Accuracy onto an Axes."""
     style_axes(ax, grid_axis="x")
 
@@ -42,21 +43,21 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
         yc = y_pos[row_idx]
         ax.axhline(yc, color="#E9ECEF", linewidth=0.8, zorder=0)
 
-        dB_l1 = comp["levels"]["L1"].get("dB_pct")
-        dB_l3 = comp["levels"]["L3"].get("dB_pct")
-        if dB_l1 is not None and dB_l3 is not None:
-            ax.plot([dB_l1, dB_l3], [yc - 0.07, yc - 0.07], color="#ADB5BD", lw=1.1, zorder=2)
+        db_l1 = comp["levels"]["L1"].get("dB_pct")
+        db_l3 = comp["levels"]["L3"].get("dB_pct")
+        if db_l1 is not None and db_l3 is not None:
+            ax.plot([db_l1, db_l3], [yc - 0.07, yc - 0.07], color="#ADB5BD", lw=1.1, zorder=2)
 
         for lv, marker, ms, dy, lbl in tier_styles:
             lv_data = comp["levels"][lv]
-            dB = lv_data.get("dB_pct")
-            if dB is None:
+            db_val = lv_data.get("dB_pct")
+            if db_val is None:
                 continue
             flagged = bool(lv_data.get("audit_flagged", False))
             color = PALETTE["flagged"] if flagged else PALETTE[lv]
             edge = "#FFFFFF" if flagged else "#212529"
             ax.plot(
-                dB,
+                db_val,
                 yc + dy,
                 marker=marker,
                 markersize=ms,
@@ -68,13 +69,13 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
                 zorder=5 if flagged else 4,
             )
 
-        if dB_l3 is not None:
-            offset_x = 0.16 if dB_l3 >= 0 else -0.16
-            ha = "left" if dB_l3 >= 0 else "right"
+        if db_l3 is not None:
+            offset_x = 0.16 if db_l3 >= 0 else -0.16
+            ha = "left" if db_l3 >= 0 else "right"
             ax.text(
-                dB_l3 + offset_x,
+                db_l3 + offset_x,
                 yc + 0.11,
-                f"L3: {dB_l3:+.2f}%",
+                f"L3: {db_l3:+.2f}%",
                 fontsize=7.0,
                 fontweight="bold",
                 color=PALETTE["L3"],
@@ -83,35 +84,35 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
                 zorder=6,
             )
         if comp["complex_id"] == "hcooh_cbu":
-            dB_l2 = comp["levels"]["L2"].get("dB_pct")
-            if dB_l2 is not None:
+            db_l2 = comp["levels"]["L2"].get("dB_pct")
+            if db_l2 is not None:
                 ax.annotate(
-                    f"L2: {dB_l2:+.2f}%\n(VPT2 blow-up)",
-                    xy=(dB_l2, yc - 0.07),
+                    f"L2: {db_l2:+.2f}%\n(VPT2 blow-up)",
+                    xy=(db_l2, yc - 0.07),
                     xytext=(-3.85, yc + 0.55),
                     fontsize=7.0,
                     fontweight="bold",
                     color="#B2182B",
                     va="center",
                     ha="center",
-                    bbox=dict(boxstyle="round,pad=0.20", facecolor="#FFF5F5", edgecolor="#B2182B", lw=0.75),
-                    arrowprops=dict(arrowstyle="->", color="#B2182B", lw=0.9),
+                    bbox={"boxstyle": "round,pad=0.20", "facecolor": "#FFF5F5", "edgecolor": "#B2182B", "lw": 0.75},
+                    arrowprops={"arrowstyle": "->", "color": "#B2182B", "lw": 0.9},
                     zorder=6,
                 )
         if comp["complex_id"] == "fm_co2_iso1":
-            dB_l4 = comp["levels"]["L4"].get("dB_pct")
-            if dB_l4 is not None:
+            db_l4 = comp["levels"]["L4"].get("dB_pct")
+            if db_l4 is not None:
                 ax.annotate(
-                    f"L4/L5: {dB_l4:+.2f}%\n(GATE FAIL)",
-                    xy=(dB_l4, yc + 0.22),
+                    f"L4/L5: {db_l4:+.2f}%\n(Regression)",
+                    xy=(db_l4, yc + 0.22),
                     xytext=(-3.45, yc + 0.18),
                     fontsize=7.0,
                     fontweight="bold",
                     color=PALETTE["flagged"],
                     va="center",
                     ha="center",
-                    bbox=dict(boxstyle="round,pad=0.20", facecolor="#FFF5F5", edgecolor=PALETTE["flagged"], lw=0.75),
-                    arrowprops=dict(arrowstyle="->", color=PALETTE["flagged"], lw=0.9),
+                    bbox={"boxstyle": "round,pad=0.20", "facecolor": "#FFF5F5", "edgecolor": PALETTE["flagged"], "lw": 0.75},
+                    arrowprops={"arrowstyle": "->", "color": PALETTE["flagged"], "lw": 0.9},
                     zorder=6,
                 )
 
@@ -126,7 +127,7 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
     ax.legend(loc="center left", bbox_to_anchor=(0.01, 0.54), fontsize=7.0, frameon=True, ncol=1)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 1 Panel (b)")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

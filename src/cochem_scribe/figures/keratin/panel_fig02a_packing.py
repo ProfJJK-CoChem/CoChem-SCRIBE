@@ -9,6 +9,7 @@ Plots 100% real measured Nicolet iS50 diamond ATR-FTIR CSVs:
 from __future__ import annotations
 
 from pathlib import Path
+
 import numpy as np
 from matplotlib.axes import Axes
 

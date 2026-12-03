@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
 
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch
 
 from .pubstyle_l1_l7 import PALETTE, apply_pubstyle
-
 
 CHALLENGES = [
     {
@@ -42,7 +42,7 @@ CHALLENGES = [
 ]
 
 
-def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
+def draw_panel(ax: plt.Axes, datasource: dict[str, Any]) -> None:
     """Render the 3-Challenge Physics Ribbon onto an existing Axes."""
     ax.set_xlim(0.0, 1.0)
     ax.set_ylim(0.0, 1.0)
@@ -112,7 +112,7 @@ def draw_panel(ax: plt.Axes, datasource: Dict[str, Any]) -> None:
         )
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone render of Fig 1 Physics Ribbon")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)

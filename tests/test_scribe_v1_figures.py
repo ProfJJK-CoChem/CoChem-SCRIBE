@@ -245,22 +245,84 @@ def test_cs01_through_cs09_auto_detector_triggers_and_zero_f_geom() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_f7_gate_measured_walltime_only_rejects_synthetic() -> None:
+INTERNAL_SPEC_CODE_RE = re.compile(
+    r"\b(OWN-\d+|R[1-9]|R1[0-6]|CONTRA-01|W2-AUDIT|GATE-[A-Z-]+)\b|CoChem-ORACLE AUDIT FAIL"
+)
+
+
+def test_f7_real_orca_walltime_parser_pending_and_rejects_fabricated(tmp_path: Path) -> None:
+    # 1. Confirm hardcoded literal walltime dictionary has been completely removed
+    assert not hasattr(verify_and_extract_f6_f7, "MEASURED_QM_PER_ISOMER_WALL_S")
+
+    # 2. Real ORCA TOTAL RUN TIME log parser (with and without msec)
+    orca_log_1 = tmp_path / "iso00_r2scan3c.out"
+    orca_log_1.write_text(
+        "Program Version 6.1.1 - RELEASE\n"
+        "TOTAL RUN TIME: 0 days 0 hours 1 minutes 17 seconds 200 msec\n"
+        "****ORCA TERMINATED NORMALLY****\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    orca_log_2 = tmp_path / "iso01_r2scan3c.out"
+    orca_log_2.write_text(
+        "Program Version 6.1.1 - RELEASE\n"
+        "TOTAL RUN TIME: 0 days 0 hours 4 minutes 12 seconds\n"
+        "****ORCA TERMINATED NORMALLY****\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    incomplete_log = tmp_path / "incomplete.out"
+    incomplete_log.write_text("SCF NOT CONVERGED\n", encoding="utf-8", newline="\n")
+
+    assert verify_and_extract_f6_f7.parse_orca_total_run_time_seconds(orca_log_1) == pytest.approx(77.2)
+    assert verify_and_extract_f6_f7.parse_orca_total_run_time_seconds(orca_log_2) == pytest.approx(252.0)
+    assert verify_and_extract_f6_f7.parse_orca_total_run_time_seconds(incomplete_log) is None
+    assert verify_and_extract_f6_f7.parse_orca_total_run_time_seconds(tmp_path / "missing.out") is None
+
+    # 3. Manifest parsing from real ORCA logs vs missing logs -> explicit PENDING
+    manifest = {
+        "levels": {
+            "r2SCAN-3c": {
+                "orca_logs": [str(orca_log_1), str(orca_log_2)],
+                "hardware_tag": "ORCA CPU",
+            },
+            "DLPNO-CBS": {
+                "orca_logs": [str(tmp_path / "missing_dlpno.out")],
+                "hardware_tag": "ORCA CPU (6-leg CP)",
+            },
+        }
+    }
+    parsed = verify_and_extract_f6_f7.parse_walltime_from_manifest(manifest, n_isomers=2)
+    assert parsed["r2SCAN-3c"]["status"] == "MEASURED"
+    assert parsed["r2SCAN-3c"]["is_measured"] is True
+    assert parsed["r2SCAN-3c"]["wall_time_s"] == pytest.approx((77.2 + 252.0) / 2.0)
+    assert parsed["r2SCAN-3c"]["campaign_min"] == pytest.approx((77.2 + 252.0) / 60.0)
+    assert parsed["DLPNO-CBS"]["status"] == "PENDING"
+    assert parsed["DLPNO-CBS"]["wall_time_s"] is None
+    assert parsed["DLPNO-CBS"]["is_measured"] is False
+
+    # 4. Gate accepts genuinely parsed measured rows and fails closed on fabricated per-leg formulas & CPU-eq
+    measured_valid = [parsed["r2SCAN-3c"]]
+    verify_and_extract_f6_f7.assert_measured_walltime_only(measured_valid)
+
     f67_ds = json.loads((STAGING_ROOT / "scribe_v1_W1D_F6_F7" / "f6_f7_datasource.json").read_text(encoding="utf-8"))
-    measured_entries = list(f67_ds["f7_b_measured_walltime"])
+    fabricated_per_leg = [e for e in f67_ds["f7_b_measured_walltime"] if "273.5 s/leg x 6" in str(e.get("provenance", ""))]
     rejected_staged = list(f67_ds["f7_b_rejected_synthetic_audit"])
-    assert len(measured_entries) == 5
+    assert len(fabricated_per_leg) == 1
     assert len(rejected_staged) == 1
-    # All real staged measured bars pass the hard gate
-    verify_and_extract_f6_f7.assert_measured_walltime_only(measured_entries)
 
-    # Feeding the real staged rejected CPU-eq bar proves GATE-MEASURED-WALLTIME-ONLY rejects it
-    kept, rejected = verify_and_extract_f6_f7.enforce_measured_walltime_only(measured_entries + rejected_staged)
-    assert len(kept) == len(measured_entries)
-    assert len(rejected) == 1
+    kept, rejected = verify_and_extract_f6_f7.enforce_measured_walltime_only(
+        measured_valid + fabricated_per_leg + rejected_staged + [parsed["DLPNO-CBS"]]
+    )
+    assert len(kept) == 1
+    assert len(rejected) == 3
 
-    with pytest.raises(ValueError, match="GATE-MEASURED-WALLTIME-ONLY"):
-        verify_and_extract_f6_f7.assert_measured_walltime_only(measured_entries + rejected_staged)
+    with pytest.raises(ValueError, match="Measured-walltime-only"):
+        verify_and_extract_f6_f7.assert_measured_walltime_only(measured_valid + fabricated_per_leg)
+    with pytest.raises(ValueError, match="Measured-walltime-only"):
+        verify_and_extract_f6_f7.assert_measured_walltime_only(measured_valid + rejected_staged)
+    with pytest.raises(ValueError, match="Measured-walltime-only"):
+        verify_and_extract_f6_f7.assert_measured_walltime_only(measured_valid + [parsed["DLPNO-CBS"]])
 
 
 # ---------------------------------------------------------------------------
@@ -289,11 +351,29 @@ def test_w2_audit_f4_f5_notch_removal_and_clean_subtitles(tmp_path: Path) -> Non
     assert float(np.abs(np.diff(f4_bot_patch.astype(float), axis=1)).max()) < 25.0
     assert float(np.abs(np.diff(f5_bot_patch.astype(float), axis=1)).max()) < 25.0
 
-    # 2. Assemble real F4 & F5 and verify 50/25/25 ratios, 2100 px width, and clean subtitles
+    # 2. Enforce authentic unmodified raw_3d_png for PUBLICATION_READY (refuse legacy retouch)
+    with pytest.raises(ValueError, match="PUBLICATION_READY"):
+        assemble_f4.assemble(
+            preview_dir,
+            tmp_path / "fail_pub",
+            datasource=ds_path,
+            bundle_state=BundleState.PUBLICATION_READY,
+        )
+    with pytest.raises(ValueError, match="PUBLICATION_READY"):
+        assemble_f5.assemble(
+            preview_dir,
+            tmp_path / "fail_pub_f5",
+            datasource=ds_path,
+            bundle_state=BundleState.PUBLICATION_READY,
+            allow_preview_retouch=True,
+        )
+
+    # Assemble real F4 (unmodified raw_3d_png -> image_retouched=False) & F5 (explicit preview retouch -> image_retouched=True)
     pdf_f4, png_f4 = assemble_f4.assemble(
         preview_dir,
         tmp_path,
         datasource=ds_path,
+        raw_3d_png=f4_raw,
         bundle_state=BundleState.PUBLICATION_READY,
     )
     pdf_f5, png_f5 = assemble_f5.assemble(
@@ -301,6 +381,7 @@ def test_w2_audit_f4_f5_notch_removal_and_clean_subtitles(tmp_path: Path) -> Non
         tmp_path,
         datasource=ds_path,
         bundle_state=BundleState.AWAITING_HUMAN_VERIFICATION,
+        allow_preview_retouch=True,
     )
     _assert_pub_png_and_pdf(png_f4, pdf_f4, min_width_px=2100)
     _assert_pub_png_and_pdf(png_f5, pdf_f5, min_width_px=2100)
@@ -308,7 +389,9 @@ def test_w2_audit_f4_f5_notch_removal_and_clean_subtitles(tmp_path: Path) -> Non
     m4 = json.loads((tmp_path / "f4_manifest.json").read_text(encoding="utf-8"))
     m5 = json.loads((tmp_path / "f5_manifest.json").read_text(encoding="utf-8"))
     assert m4["bundle_state"] == "PUBLICATION_READY"
+    assert m4["image_retouched"] is False
     assert m5["bundle_state"] == "AWAITING_HUMAN_VERIFICATION"
+    assert m5["image_retouched"] is True
     assert m4["width_ratios"] == [2.0, 1.0, 1.0]
     assert m5["width_ratios"] == [2.0, 1.0, 1.0]
     for title in m4["panel_titles"] + m5["panel_titles"]:
@@ -348,14 +431,41 @@ def test_real_render_vdw_f1_f2_f3abc_f6_f7_f8_f9_fs1_fs2_fs3(tmp_path: Path) -> 
     pdf_f3c, png_f3c = assemble_f3c.assemble_f3c(f3c_ds, tmp_path / "f3c")
     _assert_pub_png_and_pdf(png_f3c, pdf_f3c)
 
-    # F6 & F7 (Benchmark & Pareto GATE-MEASURED-WALLTIME-ONLY)
+    # F6 & F7 (Benchmark & Pareto measured-walltime-only; strip stale per-leg derived row into PENDING)
     f67_ds = STAGING_ROOT / "scribe_v1_W1D_F6_F7" / "f6_f7_datasource.json"
     res_f6 = assemble_f6.assemble_f6(None, tmp_path / "f6", datasource_path=f67_ds)
     _assert_pub_png_and_pdf(res_f6["png"], res_f6["pdf"])
-    res_f7 = assemble_f7.assemble_f7(None, tmp_path / "f7", datasource_path=f67_ds)
+
+    f67_payload = json.loads(f67_ds.read_text(encoding="utf-8"))
+    valid_wt, rejected_wt = verify_and_extract_f6_f7.enforce_measured_walltime_only(
+        f67_payload["f7_b_measured_walltime"]
+    )
+    assert len(valid_wt) == 4 and len(rejected_wt) == 1
+    f67_payload["f7_b_measured_walltime"] = valid_wt
+    f67_payload["f7_b_pending_walltime"] = [
+        {
+            "key": "DLPNO-CBS",
+            "stage_label": "DLPNO-CCSD(T1)/CBS\n(ORCA CPU 6-leg CP)",
+            "hardware_tag": "ORCA CPU (6-leg CP)",
+            "color_key": "#333333",
+            "status": "PENDING",
+            "wall_time_s": None,
+            "mean_wall_s": None,
+            "campaign_min": None,
+            "is_measured": False,
+            "is_synthetic": False,
+            "provenance": "PENDING: no raw 6-leg ORCA solver logs staged",
+        }
+    ]
+    f7_clean_ds = tmp_path / "f7" / "f6_f7_clean_datasource.json"
+    f7_clean_ds.parent.mkdir(parents=True, exist_ok=True)
+    f7_clean_ds.write_text(json.dumps(f67_payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    res_f7 = assemble_f7.assemble_f7(None, tmp_path / "f7", datasource_path=f7_clean_ds)
     _assert_pub_png_and_pdf(res_f7["png"], res_f7["pdf"])
     m7 = json.loads(res_f7["manifest"].read_text(encoding="utf-8"))
-    assert m7["gate"] == "GATE-MEASURED-WALLTIME-ONLY"
+    assert m7["measured_walltime_only"] is True
+    assert m7["measured_bars"] == 4
+    assert m7["pending_bars"] == 1
 
     # F8 (PRE_PUBLICATION_PRE_SPECTRA tag)
     f8_ds = STAGING_ROOT / "scribe_v1_W3B_F3_F8" / "f3_f8_datasource.json"
@@ -400,6 +510,29 @@ def test_real_render_ftmw_l1l7_and_case_studies(tmp_path: Path) -> None:
     pdf_cs07, png_cs07 = assemble_case_study("CS07", None, tmp_path / "cs07", input_path=cs07_in)
     _assert_pub_png_and_pdf(png_cs07, pdf_cs07)
 
+    # Verify zero internal spec codes rendered on FTMW figure panels & legends
+    import matplotlib.pyplot as plt
+
+    from cochem_scribe.figures.ftmw import panel_l1l7_fig1_a_rmsd, panel_l1l7_fig1_c_pareto
+    from cochem_scribe.figures.ftmw.case_studies import render_cs_panel_governance
+
+    l1_obj = json.loads(l1_ds.read_text(encoding="utf-8"))
+    cs05_ds_obj = json.loads((tmp_path / "cs05" / "cs05_datasource.json").read_text(encoding="utf-8"))
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(12, 4))
+    panel_l1l7_fig1_a_rmsd.draw_panel(ax1, l1_obj)
+    panel_l1l7_fig1_c_pareto.draw_panel(ax2, l1_obj)
+    render_cs_panel_governance(ax3, cs05_ds_obj)
+    for ax in (ax1, ax2, ax3):
+        texts = [ax.get_title(), ax.get_xlabel(), ax.get_ylabel()]
+        texts.extend(t.get_text() for t in ax.texts)
+        leg = ax.get_legend()
+        if leg is not None:
+            texts.extend(t.get_text() for t in leg.get_texts())
+        for txt in texts:
+            hit = INTERNAL_SPEC_CODE_RE.search(txt)
+            assert hit is None, f"Leaked internal spec code {hit.group(0)!r} in rendered figure text {txt!r}"
+    plt.close(fig)
+
 
 def test_real_render_keratin_authentic_suite(tmp_path: Path) -> None:
     ker_ds = STAGING_ROOT / "scribe_v1_W4A_Keratin_Authentic" / "keratin_authentic_datasource.json"
@@ -437,19 +570,32 @@ def test_real_render_keratin_authentic_suite(tmp_path: Path) -> None:
 
 
 def test_educational_companions_grounded_in_verified_datasources(tmp_path: Path) -> None:
-    targets = [
+    cs01_ds = {
+        "schema": "cochem-scribe-ftmw-cs-datasource/1.0",
+        "archetype_id": "CS01",
+        "case_study_code": "CS-01",
+        "physics_challenge": "14N EFG-to-chi rotation into PAS & centroid-subtracted HFS splitting",
+        "oracle_gate_id": "GATE-HFS-CENTROID-MASKING",
+        "metrics": {
+            "completed_entries": [{"label": "Formamide-CO2 L3", "value": 12.4, "unit": "MHz"}],
+            "pending_entries": ["Formamide-CO2 L6"],
+        },
+    }
+    targets: list[tuple[str, Path | dict[str, object]]] = [
         ("F1", STAGING_ROOT / "scribe_v1_W1B_F1_F2" / "f1_f2_datasource.json"),
         ("F3A", STAGING_ROOT / "scribe_v1_W4B2_F3A_F3B_DistAngle" / "f3_com_datasource.json"),
         ("F7", STAGING_ROOT / "scribe_v1_W1D_F6_F7" / "f6_f7_datasource.json"),
         ("L1_FIG1", STAGING_ROOT / "scribe_v1_W3E_L1L7_and_MasterRunner" / "l1_l7_datasource.json"),
+        ("CS01", cs01_ds),
+        ("KER_F1", STAGING_ROOT / "scribe_v1_W4A_Keratin_Authentic" / "keratin_authentic_datasource.json"),
         ("KER_F4", STAGING_ROOT / "scribe_v1_W4A_Keratin_Authentic" / "keratin_authentic_datasource.json"),
     ]
 
     assert "HARTREE_TO_KCAL_MOL" in PHYSICAL_CONSTANTS
-    for aid, ds_path in targets:
+    for aid, ds_src in targets:
         ledger_md, ledger_file = generate_provenance_ledger(
             aid,
-            ds_path,
+            ds_src,
             tmp_path,
             bundle_state=BundleState.AWAITING_HUMAN_VERIFICATION,
         )
@@ -459,10 +605,12 @@ def test_educational_companions_grounded_in_verified_datasources(tmp_path: Path)
         assert "627.509474" in ledger_md
         assert "AWAITING_HUMAN_VERIFICATION" in ledger_md
         assert "## 2. Number-by-Number Data Provenance Table" in ledger_md
+        hit_l = INTERNAL_SPEC_CODE_RE.search(ledger_md)
+        assert hit_l is None, f"Leaked internal spec code {hit_l.group(0)!r} in {aid} provenance ledger"
 
         guide_md, guide_file = generate_presentation_guide(
             aid,
-            ds_path,
+            ds_src,
             tmp_path,
             bundle_state=BundleState.PUBLICATION_READY,
         )
@@ -473,3 +621,14 @@ def test_educational_companions_grounded_in_verified_datasources(tmp_path: Path)
         assert "60-Second Spoken Colloquium Script" in guide_md
         assert "Anticipated Faculty & Audience Questions" in guide_md
         assert "PUBLICATION_READY" in guide_md
+        hit_g = INTERNAL_SPEC_CODE_RE.search(guide_md)
+        assert hit_g is None, f"Leaked internal spec code {hit_g.group(0)!r} in {aid} presentation guide"
+
+    # Fail-closed defaults in presentation_guide.py (P2-h): missing reference_energy_level -> PENDING,
+    # missing gate_no_circular_synthesis -> False
+    f7_missing_ref_md, _ = generate_presentation_guide("F7", {"n_isomers": 8, "gates": {}}, None)
+    assert "anchored to `PENDING`" in f7_missing_ref_md
+    assert "anchored to `DLPNO-CCSD(T1)/CBS`" not in f7_missing_ref_md
+
+    ker_missing_flag_md, _ = generate_presentation_guide("KER_F4", {"source_files_verified": {}}, None)
+    assert "independent_experimental_mixtures_verified=False" in ker_missing_flag_md

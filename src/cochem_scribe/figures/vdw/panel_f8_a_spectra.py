@@ -11,16 +11,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-import numpy as np
 
 from .._common import pubstyle as ps
-
 
 CONFORMER_STYLE_KEYS = {
     "isomer-00": (r"1t (O–H···S cyclic)", ("PALETTE", "OH_X"), 0.0),
