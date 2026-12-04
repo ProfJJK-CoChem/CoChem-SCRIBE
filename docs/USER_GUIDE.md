@@ -37,10 +37,12 @@ receipt = render_geom_comparison(
     out_pdf="out/h2o_geom_comparison.pdf",
     manifest_path="out/manifest_sha256.json",
 )
-print("PNG SHA-256:", receipt["outputs"]["png_sha256"])
-print("PDF SHA-256:", receipt["outputs"]["pdf_sha256"])
+print("PNG SHA-256:", receipt["outputs"]["png"]["sha256"])
+print("PDF SHA-256:", receipt["outputs"]["pdf"]["sha256"])
 print("PENDING columns:", receipt["pending_columns"])
 ```
+
+By default (`strict=False`), any column whose upstream status is `PENDING` (e.g. an unrun `r_e_ccsd_cc_pvdz_pyscf` from `cochem-geom benchmark-h2o`) is rendered as an explicit hatched `PENDING` slot and listed in `pending_columns`; verified columns are plotted normally. Pass `--strict` / `strict=True` to raise `ValueError` on any `PENDING` computed/fitted column. Both modes raise if zero columns are verified or if a `VERIFIED` column carries missing/non-finite numbers.
 
 ---
 

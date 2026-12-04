@@ -4,10 +4,10 @@
   "molecule": "H2O",
   "symmetry": "C2v",
   "source_comparison_json": "D:\\__CoChem\\GitHub-Repo\\CoChem-GEOM\\benchmarks\\h2o_t_geom_01\\h2o_t_geom_01_comparison.json",
-  "source_comparison_sha256": "f8b91ab0877d920dcdf812cde14891f411a29f9a8f28ccd4819cbe1e2ff6fda6",
+  "source_comparison_sha256": "43d3c8e66a01459c40502f78ab3c58cff1f04e4f4a36f0c99eaef196701ccc0e",
   "upstream_provenance": {
     "orca_ccsd_output_sha256": "0ed9f5b81a11f5b16de807e5b9f2b597ddaf5f77f800bdba4223b9f934374bf2",
-    "pyscf_ccsd_output_sha256": "f10846f2f2d871eb19d2c3a0967b98b49ab8ec370c6eee74c5043383ad423ac3",
+    "pyscf_ccsd_output_sha256": "74ba8aaa140b8730469b20f5ecd65390954f2fba45718c3133de8c78bfb68eb1",
     "experimental_source_doi": "10.1021/jp511432m"
   },
   "r_e_se_status": "PENDING",
@@ -26,9 +26,9 @@
       "key": "r_e_ccsd_cc_pvdz_pyscf",
       "label": "r_e\nPySCF CCSD\ncc-pVDZ",
       "status": "VERIFIED",
-      "bond_angstrom": 0.9643520607230514,
+      "bond_angstrom": 0.9648769114494034,
       "bond_uncertainty_angstrom": null,
-      "angle_deg": 102.2097420049931,
+      "angle_deg": 102.18132604182483,
       "angle_uncertainty_deg": null,
       "note": null
     },
@@ -65,32 +65,32 @@
   ],
   "outputs": {
     "png": {
-      "path": "D:\\__CoChem\\GitHub-Repo\\CoChem-SCRIBE\\benchmarks\\verified_figures\\h2o_geom_comparison.png",
-      "bytes": 340842,
-      "sha256": "629ed19a17acaee78c0606221e40dad1b644d1fb55069485d11edbdd192cc26c"
+      "path": "benchmarks\\verified_figures\\h2o_geom_comparison.png",
+      "bytes": 336002,
+      "sha256": "7cd16e48a2bae18010d8d5697498acd0753d99802fcabb976a79566c036eaf84"
     },
     "pdf": {
-      "path": "D:\\__CoChem\\GitHub-Repo\\CoChem-SCRIBE\\benchmarks\\verified_figures\\h2o_geom_comparison.pdf",
-      "bytes": 40252,
-      "sha256": "8729c56860f701c12560ea7023a080d556bf7a81bb33ec13cdca0a0b58ccf351"
+      "path": "benchmarks\\verified_figures\\h2o_geom_comparison.pdf",
+      "bytes": 38891,
+      "sha256": "ab66793c92302e73e94022cf6269793c7d6bd3d671c07a10555546b997c3d0d2"
     }
   },
   "verified_figures": {
     "h2o_geom_comparison": {
       "schema_version": "cochem.scribe.geom-figure-receipt/1",
       "source_path": "D:\\__CoChem\\GitHub-Repo\\CoChem-GEOM\\benchmarks\\h2o_t_geom_01\\h2o_t_geom_01_comparison.json",
-      "source_sha256": "f8b91ab0877d920dcdf812cde14891f411a29f9a8f28ccd4819cbe1e2ff6fda6",
+      "source_sha256": "43d3c8e66a01459c40502f78ab3c58cff1f04e4f4a36f0c99eaef196701ccc0e",
       "r_e_se_status": "PENDING",
       "outputs": {
         "png": {
-          "path": "D:\\__CoChem\\GitHub-Repo\\CoChem-SCRIBE\\benchmarks\\verified_figures\\h2o_geom_comparison.png",
-          "bytes": 340842,
-          "sha256": "629ed19a17acaee78c0606221e40dad1b644d1fb55069485d11edbdd192cc26c"
+          "path": "benchmarks\\verified_figures\\h2o_geom_comparison.png",
+          "bytes": 336002,
+          "sha256": "7cd16e48a2bae18010d8d5697498acd0753d99802fcabb976a79566c036eaf84"
         },
         "pdf": {
-          "path": "D:\\__CoChem\\GitHub-Repo\\CoChem-SCRIBE\\benchmarks\\verified_figures\\h2o_geom_comparison.pdf",
-          "bytes": 40252,
-          "sha256": "8729c56860f701c12560ea7023a080d556bf7a81bb33ec13cdca0a0b58ccf351"
+          "path": "benchmarks\\verified_figures\\h2o_geom_comparison.pdf",
+          "bytes": 38891,
+          "sha256": "ab66793c92302e73e94022cf6269793c7d6bd3d671c07a10555546b997c3d0d2"
         }
       }
     },
@@ -300,7 +300,7 @@
     "chem312_team1_formate_rxn_profile.png": "a8f60c5d6cd47f6651a75a5628fb1468c1250fb699a4959657584a957ba539c8",
     "chem312_team4_carbonate_rxn_profile.pdf": "310927dc62a90d9c365e0a3fe335f2d8509fc2f8361225cbeb4a76eda3c4dbe0",
     "chem312_team4_carbonate_rxn_profile.png": "ddb1d2bedc884b6ec2e1182d7a30b77319b6d2c7f1a6d4473abc0936b2ccf0db",
-    "h2o_geom_comparison.pdf": "8729c56860f701c12560ea7023a080d556bf7a81bb33ec13cdca0a0b58ccf351",
-    "h2o_geom_comparison.png": "629ed19a17acaee78c0606221e40dad1b644d1fb55069485d11edbdd192cc26c"
+    "h2o_geom_comparison.pdf": "ab66793c92302e73e94022cf6269793c7d6bd3d671c07a10555546b997c3d0d2",
+    "h2o_geom_comparison.png": "7cd16e48a2bae18010d8d5697498acd0753d99802fcabb976a79566c036eaf84"
   }
 }
