@@ -297,7 +297,7 @@ def scan_python_source(source: str, filename: str = "<memory>") -> list[str]:
                     findings.append(
                         f"{filename}:{node.lineno}: prohibited alias '{alias.asname}'"
                     )
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             if node.name in PROHIBITED_SYMBOLS or _is_prohibited_identifier(node.name):
                 findings.append(
                     f"{filename}:{node.lineno}: prohibited definition '{node.name}'"
@@ -981,7 +981,7 @@ def test_mockup_leak_firewall_rejects_seeded_png_and_pdf(tmp_path: Path) -> None
             [(b"iTXt", b"Comment\x00\x00\x00\x00\x00cochem:mockup=true")]
         ),
         "leak_banner.png": _build_minimal_png(
-            [(b"iTXt", "Description\x00\x00\x00\x00\x00MOCKUP \u2014 VISUAL LAYOUT ONLY".encode("utf-8"))]
+            [(b"iTXt", "Description\x00\x00\x00\x00\x00MOCKUP \u2014 VISUAL LAYOUT ONLY".encode())]
         ),
         "leak_xmp.pdf": (
             b"%PDF-1.4\n<x:xmpmeta><rdf:Description cochem:mockup=\"true\"/></x:xmpmeta>\n%%EOF\n"
@@ -993,7 +993,7 @@ def test_mockup_leak_firewall_rejects_seeded_png_and_pdf(tmp_path: Path) -> None
             b"%PDF-1.4\n1 0 obj<< /Subject (NOT SCIENTIFIC DATA) >>endobj\n%%EOF\n"
         ),
         "leak_banner.pdf": (
-            "%PDF-1.4\n1 0 obj<< /Title (MOCKUP \u2014 VISUAL LAYOUT ONLY) >>endobj\n%%EOF\n".encode("utf-8")
+            "%PDF-1.4\n1 0 obj<< /Title (MOCKUP \u2014 VISUAL LAYOUT ONLY) >>endobj\n%%EOF\n".encode()
         ),
     }
 

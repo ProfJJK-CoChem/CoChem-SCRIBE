@@ -23,15 +23,34 @@ from cochem_scribe.renderers import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_ecosystem_root(repo_root: Path) -> Path:
+    if (repo_root.parent / "CoChem-GEOM").is_dir():
+        return repo_root.parent
+    git_marker = repo_root / ".git"
+    if git_marker.is_file():
+        first_line = git_marker.read_text(encoding="utf-8", errors="ignore").splitlines()[0].strip()
+        if first_line.lower().startswith("gitdir:"):
+            gitdir = Path(first_line.split(":", 1)[1].strip())
+            if not gitdir.is_absolute():
+                gitdir = (repo_root / gitdir).resolve()
+            for ancestor in gitdir.parents:
+                if (ancestor / "CoChem-GEOM").is_dir():
+                    return ancestor
+    return repo_root.parent
+
+
+ECOSYSTEM_ROOT = _resolve_ecosystem_root(REPO_ROOT)
 GEOM_COMPARISON_JSON = (
-    REPO_ROOT.parent
+    ECOSYSTEM_ROOT
     / "CoChem-GEOM"
     / "benchmarks"
     / "h2o_t_geom_01"
     / "h2o_t_geom_01_comparison.json"
 )
 KINETIC_CASE_A_CSV = (
-    REPO_ROOT.parent
+    ECOSYSTEM_ROOT
     / "CoChem-KINETIC"
     / "benchmarks"
     / "chem312_t_kin_01"
@@ -39,7 +58,7 @@ KINETIC_CASE_A_CSV = (
     / "stationary_table.csv"
 )
 KINETIC_CASE_B_CSV = (
-    REPO_ROOT.parent
+    ECOSYSTEM_ROOT
     / "CoChem-KINETIC"
     / "benchmarks"
     / "chem312_t_kin_01"
@@ -153,6 +172,7 @@ def test_live_render_geom_comparison_h2o_and_provenance(tmp_path: Path) -> None:
     assert manifest.is_file()
 
     assert receipt["r_e_se_status"] == "PENDING"
+    assert receipt["pending_columns"] == ["r_e_se"]
     assert receipt["source_comparison_sha256"] == sha256_file(GEOM_COMPARISON_JSON)
     assert receipt["outputs"]["png"]["sha256"] == sha256_file(out_png)
     assert receipt["outputs"]["pdf"]["sha256"] == sha256_file(out_pdf)
@@ -165,6 +185,142 @@ def test_live_render_geom_comparison_h2o_and_provenance(tmp_path: Path) -> None:
     assert by_key["r_e_se"]["status"] == "PENDING"
     assert by_key["r_e_se"]["bond_angstrom"] is None
     assert by_key["r_e_se"]["angle_deg"] is None
+
+
+def _write_geom_variant(path: Path, pending_keys: tuple[str, ...]) -> Path:
+    """Copy the live GEOM comparison JSON, marking ``pending_keys`` PENDING exactly as
+    `cochem-geom benchmark-h2o` emits unrun columns (null numerics + reason)."""
+    assert GEOM_COMPARISON_JSON.is_file(), f"Missing verified GEOM input: {GEOM_COMPARISON_JSON}"
+    payload = json.loads(GEOM_COMPARISON_JSON.read_text(encoding="utf-8"))
+    for key in pending_keys:
+        payload["columns"][key] = {
+            "status": "PENDING",
+            "bond_angstrom": None,
+            "angle_deg": None,
+            "reason": f"{key} not run in this benchmark invocation.",
+        }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def test_render_geom_pending_pyscf_column_default_and_strict(tmp_path: Path) -> None:
+    """geom_h2o JSON with PENDING r_e_ccsd_cc_pvdz_pyscf renders by default and raises in strict mode."""
+    from cochem_scribe.cli import main as scribe_cli_main
+
+    geom_json = _write_geom_variant(tmp_path / "geom_h2o.json", ("r_e_ccsd_cc_pvdz_pyscf",))
+    live = json.loads(GEOM_COMPARISON_JSON.read_text(encoding="utf-8"))["columns"]
+
+    # Default (strict=False) library call: explicit PENDING slot, verified columns plotted
+    out_png = tmp_path / "geom_pending.png"
+    out_pdf = tmp_path / "geom_pending.pdf"
+    manifest = tmp_path / "geom_pending_manifest.json"
+    receipt = render_geom_comparison(geom_json, out_png, out_pdf, manifest_path=manifest)
+
+    assert out_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert out_pdf.read_bytes()[:5] == b"%PDF-"
+    assert receipt["outputs"]["png"]["sha256"] == sha256_file(out_png)
+    assert receipt["outputs"]["pdf"]["sha256"] == sha256_file(out_pdf)
+    assert receipt["strict"] is False
+    assert receipt["pending_columns"] == ["r_e_ccsd_cc_pvdz_pyscf", "r_e_se"]
+    assert receipt["verified_columns"] == [
+        "r_e_ccsd_cc_pvtz_orca",
+        "r_s_kraitchman",
+        "r_0_weighted_fit",
+    ]
+    assert receipt["upstream_provenance"]["pyscf_ccsd_output_sha256"] == "PENDING"
+
+    by_key = {col["key"]: col for col in receipt["columns"]}
+    pyscf = by_key["r_e_ccsd_cc_pvdz_pyscf"]
+    assert pyscf["status"] == "PENDING"
+    assert pyscf["bond_angstrom"] is None and pyscf["angle_deg"] is None
+    assert pyscf["note"] == "r_e_ccsd_cc_pvdz_pyscf not run in this benchmark invocation."
+    orca = by_key["r_e_ccsd_cc_pvtz_orca"]
+    assert orca["status"] == "VERIFIED"
+    assert orca["bond_angstrom"] == pytest.approx(float(live["r_e_ccsd_cc_pvtz_orca"]["bond_angstrom"]))
+
+    on_disk = json.loads(manifest.read_text(encoding="utf-8"))
+    assert on_disk["pending_columns"] == receipt["pending_columns"]
+    assert {c["key"]: c["status"] for c in on_disk["columns"]}["r_e_ccsd_cc_pvdz_pyscf"] == "PENDING"
+
+    # Exact syllabus CLI command (previously exit=1) now exits 0 with PENDING recorded
+    cli_png = tmp_path / "cli_geom.png"
+    cli_pdf = tmp_path / "cli_geom.pdf"
+    cli_manifest = tmp_path / "cli_manifest.json"
+    argv = [
+        "render-geom",
+        "--input",
+        str(geom_json),
+        "--out-png",
+        str(cli_png),
+        "--out-pdf",
+        str(cli_pdf),
+        "--manifest",
+        str(cli_manifest),
+    ]
+    assert scribe_cli_main(argv) == 0
+    assert cli_png.is_file() and cli_pdf.is_file()
+    cli_receipt = json.loads(cli_manifest.read_text(encoding="utf-8"))
+    assert "r_e_ccsd_cc_pvdz_pyscf" in cli_receipt["pending_columns"]
+
+    # strict=True / --strict: fail closed before writing any figure
+    with pytest.raises(ValueError, match="r_e_ccsd_cc_pvdz_pyscf.*PENDING"):
+        render_geom_comparison(
+            geom_json, tmp_path / "strict.png", tmp_path / "strict.pdf", strict=True
+        )
+    assert not (tmp_path / "strict.png").exists()
+    with pytest.raises(ValueError, match="r_e_ccsd_cc_pvdz_pyscf.*PENDING"):
+        scribe_cli_main(
+            [
+                "render-geom",
+                "--input",
+                str(geom_json),
+                "--out-png",
+                str(tmp_path / "cli_strict.png"),
+                "--out-pdf",
+                str(tmp_path / "cli_strict.pdf"),
+                "--strict",
+            ]
+        )
+    assert not (tmp_path / "cli_strict.png").exists()
+
+
+def test_render_geom_fails_closed_on_zero_verified_or_invalid_verified(tmp_path: Path) -> None:
+    """All-PENDING comparisons and VERIFIED columns with NaN/null numerics are rejected in default mode."""
+    all_pending = _write_geom_variant(
+        tmp_path / "all_pending.json",
+        (
+            "r_e_ccsd_cc_pvtz_orca",
+            "r_e_ccsd_cc_pvdz_pyscf",
+            "r_s_kraitchman",
+            "r_0_weighted_fit",
+            "r_e_se",
+        ),
+    )
+    with pytest.raises(ValueError, match="Zero verified numeric columns"):
+        render_geom_comparison(all_pending, tmp_path / "z.png", tmp_path / "z.pdf")
+    assert not (tmp_path / "z.png").exists()
+
+    nan_verified = json.loads(GEOM_COMPARISON_JSON.read_text(encoding="utf-8"))
+    nan_verified["columns"]["r_e_ccsd_cc_pvdz_pyscf"]["status"] = "VERIFIED"
+    nan_verified["columns"]["r_e_ccsd_cc_pvdz_pyscf"]["bond_angstrom"] = "NaN"
+    nan_path = tmp_path / "nan_verified.json"
+    nan_path.write_text(json.dumps(nan_verified), encoding="utf-8")
+    with pytest.raises(ValueError, match="r_e_ccsd_cc_pvdz_pyscf.bond_angstrom"):
+        render_geom_comparison(nan_path, tmp_path / "n.png", tmp_path / "n.pdf")
+
+    se_verified_null = json.loads(GEOM_COMPARISON_JSON.read_text(encoding="utf-8"))
+    se_verified_null["columns"]["r_e_se"] = {"status": "VERIFIED", "bond_angstrom": None, "angle_deg": None}
+    se_path = tmp_path / "se_verified_null.json"
+    se_path.write_text(json.dumps(se_verified_null), encoding="utf-8")
+    with pytest.raises(ValueError, match="r_e_se"):
+        render_geom_comparison(se_path, tmp_path / "s.png", tmp_path / "s.pdf")
+
+    unknown_status = json.loads(GEOM_COMPARISON_JSON.read_text(encoding="utf-8"))
+    unknown_status["columns"]["r_s_kraitchman"]["status"] = "FAILED"
+    unk_path = tmp_path / "failed_status.json"
+    unk_path.write_text(json.dumps(unknown_status), encoding="utf-8")
+    with pytest.raises(ValueError, match="r_s_kraitchman.*FAILED"):
+        render_geom_comparison(unk_path, tmp_path / "u.png", tmp_path / "u.pdf")
 
 
 def test_checked_in_verified_geom_benchmark_manifest_matches_disk() -> None:

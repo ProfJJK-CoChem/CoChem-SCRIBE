@@ -1,13 +1,14 @@
 
-import sys
 import os
+import sys
 import unittest
 from pathlib import Path
 
 # Add the CoChem-SCRIBE directory to sys.path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from cochem_scribe.formatting.image_linking import preflight_latex_ast, BrokenImageReferenceError
+from cochem_scribe.formatting.image_linking import BrokenImageReferenceError, preflight_latex_ast
+
 
 class TestAudit075BrokenImage(unittest.TestCase):
     def setUp(self):
